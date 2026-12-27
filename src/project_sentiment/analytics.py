@@ -45,12 +45,55 @@ def _causal_rolling_percentile(series: pd.Series, window: int, min_periods: int)
     return pd.Series(out, index=series.index, dtype=float)
 
 
+def _clean_st_calendar(st_chart_df: pd.DataFrame) -> pd.DataFrame:
+    """Sort and clip Stocktwits daily calendar DataFrame to valid physical bounds."""
+    st = st_chart_df[["raw_sent", "msg_volume", "participation_ratio"]].copy()
+    st.index = pd.to_datetime(st.index)
+    st = st.sort_index()
+    st = st[~st.index.duplicated(keep="last")]
+    st["raw_sent"] = pd.to_numeric(st["raw_sent"], errors="coerce").clip(-1.0, 1.0)
+    st["msg_volume"] = pd.to_numeric(st["msg_volume"], errors="coerce").fillna(0.0).clip(lower=0.0)
+    st["participation_ratio"] = pd.to_numeric(st["participation_ratio"], errors="coerce").clip(0.0, 1.0)
+    return st
+
+
+def _aggregate_st_interval(slice_df: pd.DataFrame) -> tuple[float | None, float, float | None]:
+    """Aggregate one or more calendar-day Stocktwits rows into (vol_wtd_sent, mean_daily_vol, vol_wtd_part)."""
+    vols = slice_df["msg_volume"].to_numpy(dtype=float)
+    sents = slice_df["raw_sent"].to_numpy(dtype=float)
+    parts = slice_df["participation_ratio"].to_numpy(dtype=float)
+
+    mean_vol = float(np.mean(vols)) if len(vols) else 0.0
+
+    sent_mask = np.isfinite(sents)
+    if sent_mask.any():
+        w_s = vols[sent_mask]
+        if np.sum(w_s) > 0:
+            agg_sent: float | None = float(np.sum(sents[sent_mask] * w_s) / np.sum(w_s))
+        else:
+            agg_sent = float(np.mean(sents[sent_mask]))
+    else:
+        agg_sent = None
+
+    part_mask = np.isfinite(parts)
+    if part_mask.any():
+        w_p = vols[part_mask]
+        if np.sum(w_p) > 0:
+            agg_part: float | None = float(np.sum(parts[part_mask] * w_p) / np.sum(w_p))
+        else:
+            agg_part = float(np.mean(parts[part_mask]))
+    else:
+        agg_part = None
+
+    return agg_sent, mean_vol, agg_part
+
+
 def compute_stock_panel(
     prices_df: pd.DataFrame,
     st_chart_df: pd.DataFrame,
     spy_df: pd.DataFrame,
 ) -> pd.DataFrame:
-    """Align a single stock's price + Stocktwits history onto SPY trading dates and compute causal metrics."""
+    """Align a single stock's price + Stocktwits history onto SPY trading dates with causal inter-session rollup."""
     # Common trading calendar = SPY dates intersected with stock Yahoo dates
     common_dates = spy_df.index.intersection(prices_df.index).sort_values()
     if common_dates.empty:
@@ -63,14 +106,39 @@ def compute_stock_panel(
     df["spy_ret"] = df["spy_close"].pct_change()
     df["excess_ret_1d"] = df["daily_ret"] - df["spy_ret"]
 
-    # Causal alignment of Stocktwits daily records onto trading dates (backward ffill only)
-    st_reindexed = st_chart_df.reindex(st_chart_df.index.union(common_dates)).sort_index()
-    st_aligned = st_reindexed[["raw_sent", "msg_volume", "participation_ratio"]].ffill().loc[common_dates]
+    # Strictly causal inter-session rollup:
+    # k == 0 uses the latest Stocktwits row <= t_0; k > 0 aggregates all rows in (t_{k-1}, t_k].
+    st_clean = _clean_st_calendar(st_chart_df)
+    st_dates = st_clean.index.to_numpy()
+    t_dates = common_dates.to_numpy()
 
-    # Gently clip historical ticker-change outliers (e.g. META 2022) to [-1.0, +1.0]
-    df["raw_sent"] = st_aligned["raw_sent"].astype(float).clip(-1.0, 1.0)
-    df["msg_volume"] = st_aligned["msg_volume"].astype(float).fillna(0.0).clip(lower=0.0)
-    df["participation_ratio"] = st_aligned["participation_ratio"].astype(float).clip(0.0, 1.0)
+    rolled_sent = np.full(len(t_dates), np.nan, dtype=float)
+    rolled_vol = np.full(len(t_dates), np.nan, dtype=float)
+    rolled_part = np.full(len(t_dates), np.nan, dtype=float)
+
+    for k, tk in enumerate(t_dates):
+        if k == 0:
+            right = int(np.searchsorted(st_dates, tk, side="right"))
+            if right > 0:
+                row = st_clean.iloc[right - 1]
+                rolled_sent[k] = row["raw_sent"]
+                rolled_vol[k] = row["msg_volume"]
+                rolled_part[k] = row["participation_ratio"]
+        else:
+            left = int(np.searchsorted(st_dates, t_dates[k - 1], side="right"))
+            right = int(np.searchsorted(st_dates, tk, side="right"))
+            if right > left:
+                agg_s, mean_v, agg_p = _aggregate_st_interval(st_clean.iloc[left:right])
+                if agg_s is not None:
+                    rolled_sent[k] = agg_s
+                rolled_vol[k] = mean_v
+                if agg_p is not None:
+                    rolled_part[k] = agg_p
+
+    # Forward-fill any trading date whose interval had no Stocktwits calendar entries
+    df["raw_sent"] = pd.Series(rolled_sent, index=common_dates).ffill().clip(-1.0, 1.0)
+    df["msg_volume"] = pd.Series(rolled_vol, index=common_dates).ffill().fillna(0.0).clip(lower=0.0)
+    df["participation_ratio"] = pd.Series(rolled_part, index=common_dates).ffill().clip(0.0, 1.0)
 
     # Causal EMAs
     df["sent_ema5"] = df["raw_sent"].ewm(span=5, adjust=False, min_periods=1).mean()
@@ -205,8 +273,131 @@ def run_causality_audit(datasets: dict[str, Any], cutoffs: tuple[int, ...] = (21
     }
 
 
-def summarize_latest_stock(ticker: str, panel: pd.DataFrame, item: dict[str, Any]) -> dict[str, Any]:
-    """Extract clean summary snapshot metrics for a stock's latest trading date."""
+def compute_offhours_pulse(
+    panel: pd.DataFrame,
+    st_chart_df: pd.DataFrame,
+) -> dict[str, Any]:
+    """Compute provisional causal sentiment pulse for Stocktwits calendar days after the last market close."""
+    valid = panel.dropna(subset=["sent_z_252"])
+    last_row = valid.iloc[-1]
+    last_market_date = panel.index[-1]
+    close_z = float(last_row["sent_z_252"])
+    close_z63 = float(last_row["sent_z_63"]) if pd.notna(last_row["sent_z_63"]) else 0.0
+    close_idx = float(last_row["sent_index"])
+    close_raw = float(last_row["raw_sent"])
+    close_ema5 = float(last_row["sent_ema5"])
+    close_vol = float(last_row["msg_volume"])
+    close_vol_z = float(last_row["vol_z_252"]) if pd.notna(last_row["vol_z_252"]) else 0.0
+    close_part = float(last_row["participation_ratio"]) if pd.notna(last_row["participation_ratio"]) else 0.0
+    c_key, c_label, c_tone = classify_regime(close_z)
+
+    st_clean = _clean_st_calendar(st_chart_df)
+    after_df = st_clean.loc[st_clean.index > last_market_date]
+
+    if after_df.empty:
+        last_social_str = (
+            st_clean.index[-1].strftime("%Y-%m-%d")
+            if not st_clean.empty
+            else last_market_date.strftime("%Y-%m-%d")
+        )
+        return {
+            "has_offhours": False,
+            "n_offhours_days": 0,
+            "last_market_price_date": last_market_date.strftime("%Y-%m-%d"),
+            "last_social_date": last_social_str,
+            "offhours_raw_sent": close_raw,
+            "latest_day_raw_sent": close_raw,
+            "offhours_msg_vol": close_vol,
+            "offhours_total_msg_vol": 0.0,
+            "offhours_part_ratio": close_part,
+            "live_ema5": close_ema5,
+            "live_sent_z_252": close_z,
+            "live_sent_z_63": close_z63,
+            "live_sent_index": close_idx,
+            "live_vol_z_252": close_vol_z,
+            "live_regime_key": c_key,
+            "live_regime_label": c_label,
+            "live_regime_tone": c_tone,
+            "close_sent_z_252": close_z,
+            "close_sent_index": close_idx,
+            "close_regime_label": c_label,
+            "offhours_delta_z": 0.0,
+            "offhours_daily": [],
+        }
+
+    agg_sent, mean_vol, agg_part = _aggregate_st_interval(after_df)
+    off_raw = agg_sent if agg_sent is not None else close_raw
+    off_part = agg_part if agg_part is not None else close_part
+    total_vol = float(after_df["msg_volume"].sum())
+    latest_day_raw = float(after_df["raw_sent"].dropna().iloc[-1]) if after_df["raw_sent"].notna().any() else off_raw
+
+    # Provisional next-step causal EMA5 & rolling Z-scores (panel itself is never mutated)
+    alpha5 = 2.0 / 6.0
+    prev_ema5 = float(panel["sent_ema5"].dropna().iloc[-1])
+    live_ema5 = alpha5 * off_raw + (1.0 - alpha5) * prev_ema5
+
+    ema_hist = panel["sent_ema5"].dropna().to_numpy(dtype=float)
+    w_ema252 = np.append(ema_hist[-251:], live_ema5)
+    sd252 = float(np.std(w_ema252, ddof=1)) if len(w_ema252) > 1 else 0.0
+    live_z252 = float(np.clip((live_ema5 - float(np.mean(w_ema252))) / sd252, -3.5, 3.5)) if sd252 > 1e-9 else 0.0
+
+    w_ema63 = np.append(ema_hist[-62:], live_ema5)
+    sd63 = float(np.std(w_ema63, ddof=1)) if len(w_ema63) > 1 else 0.0
+    live_z63 = float(np.clip((live_ema5 - float(np.mean(w_ema63))) / sd63, -3.5, 3.5)) if sd63 > 1e-9 else 0.0
+
+    live_idx = float(100.0 * norm.cdf(live_z252 / 1.25))
+
+    vol_hist = panel["log_msg_vol"].dropna().to_numpy(dtype=float)
+    w_vol = np.append(vol_hist[-251:], math.log1p(mean_vol))
+    sd_vol = float(np.std(w_vol, ddof=1)) if len(w_vol) > 1 else 0.0
+    live_vol_z = float(np.clip((math.log1p(mean_vol) - float(np.mean(w_vol))) / sd_vol, -3.5, 3.5)) if sd_vol > 1e-9 else 0.0
+
+    l_key, l_label, l_tone = classify_regime(live_z252)
+
+    daily_rows: list[dict[str, Any]] = []
+    for dt_idx, row in after_df.iterrows():
+        daily_rows.append(
+            {
+                "date": dt_idx.strftime("%Y-%m-%d"),
+                "raw_sent": round(float(row["raw_sent"]), 3) if pd.notna(row["raw_sent"]) else None,
+                "msg_volume": int(round(float(row["msg_volume"]))),
+                "participation_ratio": round(float(row["participation_ratio"]), 3) if pd.notna(row["participation_ratio"]) else None,
+            }
+        )
+
+    return {
+        "has_offhours": True,
+        "n_offhours_days": int(len(after_df)),
+        "last_market_price_date": last_market_date.strftime("%Y-%m-%d"),
+        "last_social_date": after_df.index[-1].strftime("%Y-%m-%d"),
+        "offhours_raw_sent": off_raw,
+        "latest_day_raw_sent": latest_day_raw,
+        "offhours_msg_vol": mean_vol,
+        "offhours_total_msg_vol": total_vol,
+        "offhours_part_ratio": off_part,
+        "live_ema5": live_ema5,
+        "live_sent_z_252": live_z252,
+        "live_sent_z_63": live_z63,
+        "live_sent_index": live_idx,
+        "live_vol_z_252": live_vol_z,
+        "live_regime_key": l_key,
+        "live_regime_label": l_label,
+        "live_regime_tone": l_tone,
+        "close_sent_z_252": close_z,
+        "close_sent_index": close_idx,
+        "close_regime_label": c_label,
+        "offhours_delta_z": live_z252 - close_z,
+        "offhours_daily": daily_rows,
+    }
+
+
+def summarize_latest_stock(
+    ticker: str,
+    panel: pd.DataFrame,
+    item: dict[str, Any],
+    offhours_pulse: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Extract clean summary snapshot metrics, reflecting live off-hours/holiday posts when present."""
     cfg = item["config"]
     valid = panel.dropna(subset=["sent_z_252"])
     last = valid.iloc[-1]
@@ -215,8 +406,16 @@ def summarize_latest_stock(ticker: str, panel: pd.DataFrame, item: dict[str, Any
     prev_63 = valid.iloc[-64] if len(valid) >= 64 else valid.iloc[0]
     prev_252 = valid.iloc[-253] if len(valid) >= 253 else valid.iloc[0]
 
-    z_now = float(last["sent_z_252"])
-    r_key, r_label, r_tone = classify_regime(z_now)
+    pulse = offhours_pulse or compute_offhours_pulse(panel, item["st_chart"])
+    has_off = bool(pulse["has_offhours"])
+
+    z_live = float(pulse["live_sent_z_252"])
+    z63_live = float(pulse["live_sent_z_63"])
+    idx_live = float(pulse["live_sent_index"])
+    r_key = pulse["live_regime_key"]
+    r_label = pulse["live_regime_label"]
+    r_tone = pulse["live_regime_tone"]
+
     close_now = float(last["close"])
     ret_1d = float(last["daily_ret"] * 100.0) if pd.notna(last["daily_ret"]) else 0.0
     ret_5d = (close_now / float(prev_5["close"]) - 1.0) * 100.0
@@ -224,14 +423,19 @@ def summarize_latest_stock(ticker: str, panel: pd.DataFrame, item: dict[str, Any
     ret_3m = (close_now / float(prev_63["close"]) - 1.0) * 100.0
     ret_1y = (close_now / float(prev_252["close"]) - 1.0) * 100.0
 
-    # Last 63D sparkline of sent_z_252
+    # Last 63D sparkline of sent_z_252 (+ provisional off-hours point when active)
     spark = [round(float(x), 3) for x in valid["sent_z_252"].tail(63).to_list()]
+    if has_off:
+        spark.append(round(z_live, 3))
 
     st_live = item.get("st_live") or {}
     det = st_live.get("detail") or {}
     s61 = st_live.get("sentiment_61d") or []
     latest_bull = s61[-1]["bullish_pct"] if s61 else None
     latest_bear = s61[-1]["bearish_pct"] if s61 else None
+    msgs = st_live.get("messages") or []
+    msg_times = [str(m.get("created_at") or "") for m in msgs if m.get("created_at")]
+    last_post_utc = max(msg_times) if msg_times else None
 
     reddit = item.get("reddit") or {}
     return {
@@ -243,26 +447,36 @@ def summarize_latest_stock(ticker: str, panel: pd.DataFrame, item: dict[str, Any
         "sector": cfg.sector,
         "mcap_bn": round(float(item.get("mcap_bn") or cfg.fallback_mcap_bn), 1),
         "as_of_date": valid.index[-1].strftime("%Y-%m-%d"),
+        "last_market_price_date": pulse["last_market_price_date"],
+        "last_social_date": pulse["last_social_date"],
+        "last_social_post_utc": last_post_utc,
+        "has_offhours_update": has_off,
+        "n_offhours_days": int(pulse["n_offhours_days"]),
+        "offhours_delta_z": round(float(pulse["offhours_delta_z"]), 3),
+        "offhours_total_msg_vol": int(round(float(pulse["offhours_total_msg_vol"]))),
+        "close_sent_z_252": round(float(pulse["close_sent_z_252"]), 3),
+        "close_sent_index": round(float(pulse["close_sent_index"]), 1),
+        "close_regime_label": pulse["close_regime_label"],
         "close": round(close_now, 2),
         "ret_1d_pct": round(ret_1d, 2),
         "ret_5d_pct": round(ret_5d, 2),
         "ret_1m_pct": round(ret_1m, 2),
         "ret_3m_pct": round(ret_3m, 2),
         "ret_1y_pct": round(ret_1y, 2),
-        "raw_sent": round(float(last["raw_sent"]), 3),
-        "sent_ema5": round(float(last["sent_ema5"]), 3),
-        "sent_z_252": round(z_now, 3),
-        "sent_z_63": round(float(last["sent_z_63"]), 3) if pd.notna(last["sent_z_63"]) else 0.0,
-        "sent_index": round(float(last["sent_index"]), 1),
+        "raw_sent": round(float(pulse["offhours_raw_sent"]), 3),
+        "sent_ema5": round(float(pulse["live_ema5"]), 3),
+        "sent_z_252": round(z_live, 3),
+        "sent_z_63": round(z63_live, 3),
+        "sent_index": round(idx_live, 1),
         "sent_pct_252": round(float(last["sent_pct_252"]), 1) if pd.notna(last["sent_pct_252"]) else 50.0,
-        "sent_delta_5d": round(z_now - float(prev_5["sent_z_252"]), 3),
-        "sent_delta_21d": round(z_now - float(prev_21["sent_z_252"]), 3),
+        "sent_delta_5d": round(z_live - float(prev_5["sent_z_252"]), 3),
+        "sent_delta_21d": round(z_live - float(prev_21["sent_z_252"]), 3),
         "regime_key": r_key,
         "regime_label": r_label,
         "regime_tone": r_tone,
-        "msg_volume": int(round(float(last["msg_volume"]))),
-        "vol_z_252": round(float(last["vol_z_252"]), 2) if pd.notna(last["vol_z_252"]) else 0.0,
-        "participation_ratio": round(float(last["participation_ratio"]), 3) if pd.notna(last["participation_ratio"]) else 0.0,
+        "msg_volume": int(round(float(pulse["offhours_msg_vol"]))),
+        "vol_z_252": round(float(pulse["live_vol_z_252"]), 2),
+        "participation_ratio": round(float(pulse["offhours_part_ratio"]), 3),
         "watchlist_count": st_live.get("watchlist_count"),
         "bullish_pct_61d_latest": latest_bull,
         "bearish_pct_61d_latest": latest_bear,

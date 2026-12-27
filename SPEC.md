@@ -17,6 +17,9 @@ Tracks the **Top 20 largest US-listed stocks** (NYSE / NASDAQ) with continuous `
 
 ## 3. Strictly Causal Metrics (Zero Look-Ahead <= 1e-12)
 - `raw_sent`: Clipped to `[-1.0, +1.0]` to handle historical ticker-change spikes (e.g., `META` 2022).
+- **Inter-Session Calendar Rollup `(t_{k-1}, t_k]`**: Trading day $t_k$ aggregates all calendar-day Stocktwits entries strictly after the prior trading session $t_{k-1}$ up through $t_k$ (capturing weekends and market holidays such as Christmas). Sentiment & participation ratio use message-volume-weighted means; `msg_volume` uses the **daily mean** across the interval to prevent mechanical 3x–4x post-holiday volume spikes.
+- **Provisional Off-Hours / Holiday Pulse**: Any Stocktwits calendar days strictly after `last_market_price_date` are aggregated via the same volume-weighted rule to compute a provisional live EMA5, `live_sent_z_252`, `live_sent_index`, and `offhours_delta_z` displayed alongside the last market-close reading (without mutating the price-aligned backtest panel).
+- **Dual Date Reporting**: Both `last_market_price_date` (latest equity close) and `last_social_date` (+ newest stream post UTC/HKT timestamp) are explicitly reported across header, hero, screener, charts, and audit cards.
 - `sent_ema5`: Causal 5D EMA (`span=5, adjust=False`).
 - `sent_ema21`: Causal 21D EMA (`span=21, adjust=False`).
 - `sent_z_252`: Causal 252D rolling z-score (`min_periods=63, ddof=1`, clipped `[-3.5, +3.5]`) of `sent_ema5`.

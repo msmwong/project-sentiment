@@ -9,9 +9,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pandas as pd
+from scipy.stats import norm
 
 from project_sentiment.analytics import (
     compute_all_panels,
+    compute_offhours_pulse,
     run_causality_audit,
     summarize_latest_stock,
 )
@@ -55,22 +57,63 @@ def build_dashboard_payload(
     display_dates = valid_dates[-DISPLAY_TRADING_DAYS_3Y:] if len(valid_dates) > DISPLAY_TRADING_DAYS_3Y else valid_dates
     date_strs = [d.strftime("%Y-%m-%d") for d in display_dates]
 
-    # Latest aggregate snapshot
+    # Latest market-close aggregate snapshot
     last_agg = agg.loc[valid_dates[-1]]
     prev5_agg = agg.loc[valid_dates[-6]] if len(valid_dates) >= 6 else last_agg
     prev21_agg = agg.loc[valid_dates[-22]] if len(valid_dates) >= 22 else last_agg
-    cap_z = float(last_agg["cap_sent_z"])
-    ew_z = float(last_agg["ew_sent_z"])
-    r_key, r_label, r_tone = classify_regime(cap_z)
+    close_cap_z = float(last_agg["cap_sent_z"])
+    close_cap_idx = float(last_agg["cap_sent_index"])
+    close_ew_z = float(last_agg["ew_sent_z"])
+    _, close_r_label, _ = classify_regime(close_cap_z)
 
     summaries: list[dict[str, Any]] = []
     series_by_ticker: dict[str, dict[str, Any]] = {}
     live_by_ticker: dict[str, dict[str, Any]] = {}
     completeness_audit: list[dict[str, Any]] = []
+    offhours_by_ticker: dict[str, dict[str, Any]] = {}
+    offhours_map: dict[str, dict[str, Any]] = {}
+
+    last_market_price_date = valid_dates[-1].strftime("%Y-%m-%d")
+    social_dates: list[str] = []
+    post_timestamps: list[str] = []
+    max_offhours_days = 0
+    cap_weights: list[float] = []
+    live_z_list: list[float] = []
+    live_idx_list: list[float] = []
+    live_vol_list: list[float] = []
 
     for ticker, item in datasets["stocks"].items():
         panel = panels[ticker]
-        summaries.append(summarize_latest_stock(ticker, panel, item))
+        pulse = compute_offhours_pulse(panel, item["st_chart"])
+        offhours_map[ticker] = pulse
+        summary = summarize_latest_stock(ticker, panel, item, offhours_pulse=pulse)
+        summaries.append(summary)
+
+        social_dates.append(pulse["last_social_date"])
+        if summary.get("last_social_post_utc"):
+            post_timestamps.append(str(summary["last_social_post_utc"]))
+        if pulse["n_offhours_days"] > max_offhours_days:
+            max_offhours_days = int(pulse["n_offhours_days"])
+
+        mcap = float(item.get("mcap_bn") or item["config"].fallback_mcap_bn)
+        cap_weights.append(mcap)
+        live_z_list.append(float(pulse["live_sent_z_252"]))
+        live_idx_list.append(float(pulse["live_sent_index"]))
+        live_vol_list.append(float(pulse["offhours_msg_vol"]))
+
+        if pulse["has_offhours"]:
+            offhours_by_ticker[ticker] = {
+                "sent_z_252": round(float(pulse["live_sent_z_252"]), 3),
+                "sent_index": round(float(pulse["live_sent_index"]), 1),
+                "raw_sent": round(float(pulse["offhours_raw_sent"]), 3),
+                "latest_day_raw_sent": round(float(pulse["latest_day_raw_sent"]), 3),
+                "msg_vol": int(round(float(pulse["offhours_msg_vol"]))),
+                "total_msg_vol": int(round(float(pulse["offhours_total_msg_vol"]))),
+                "part_ratio": round(float(pulse["offhours_part_ratio"]), 3),
+                "delta_z": round(float(pulse["offhours_delta_z"]), 3),
+                "n_days": int(pulse["n_offhours_days"]),
+                "daily": pulse["offhours_daily"],
+            }
 
         sub = panel.reindex(display_dates)
         series_by_ticker[ticker] = {
@@ -111,7 +154,35 @@ def build_dashboard_payload(
             }
         )
 
-    # Sort extremes
+    w_sum = sum(cap_weights) or 1.0
+    cap_z = sum(w * z for w, z in zip(cap_weights, live_z_list)) / w_sum
+    cap_idx = float(100.0 * norm.cdf(cap_z / 1.25))
+    ew_z = sum(live_z_list) / max(1, len(live_z_list))
+    ew_idx = sum(live_idx_list) / max(1, len(live_idx_list))
+    live_total_msg_vol = int(round(sum(live_vol_list)))
+    r_key, r_label, r_tone = classify_regime(cap_z)
+
+    live_breadth = {
+        "extreme_greed": sum(1 for z in live_z_list if z >= 1.50),
+        "bullish": sum(1 for z in live_z_list if 0.75 <= z < 1.50),
+        "neutral": sum(1 for z in live_z_list if -0.75 < z < 0.75),
+        "bearish": sum(1 for z in live_z_list if -1.50 < z <= -0.75),
+        "extreme_fear": sum(1 for z in live_z_list if z <= -1.50),
+    }
+
+    last_social_date = max(social_dates) if social_dates else last_market_price_date
+    has_offhours_update = bool(last_social_date > last_market_price_date and offhours_by_ticker)
+
+    last_social_post_utc = max(post_timestamps) if post_timestamps else None
+    last_social_post_hkt: str | None = None
+    if last_social_post_utc:
+        try:
+            dt_post = datetime.fromisoformat(last_social_post_utc.replace("Z", "+00:00"))
+            last_social_post_hkt = (dt_post + timedelta(hours=8)).strftime("%Y-%m-%d %H:%M HKT")
+        except Exception:
+            last_social_post_hkt = None
+
+    # Sort extremes (by live sentiment Z-score)
     sorted_by_z = sorted(summaries, key=lambda s: s["sent_z_252"], reverse=True)
     most_euphoric = sorted_by_z[0]
     most_fearful = sorted_by_z[-1]
@@ -133,7 +204,14 @@ def build_dashboard_payload(
             "project": "Project Sentiment — Top 20 US Stocks",
             "generated_at_utc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "generated_at_hkt": now_hkt.strftime("%Y-%m-%d %H:%M HKT"),
-            "as_of_date": valid_dates[-1].strftime("%Y-%m-%d"),
+            "as_of_date": last_market_price_date,
+            "last_market_price_date": last_market_price_date,
+            "last_social_date": last_social_date,
+            "last_social_post_utc": last_social_post_utc,
+            "last_social_post_hkt": last_social_post_hkt,
+            "has_offhours_update": has_offhours_update,
+            "n_offhours_days": max_offhours_days,
+            "calendar_method": "Inter-session volume-weighted rollup (t_{k-1}, t_k] + provisional off-hours/holiday pulse",
             "history_3y_start": date_strs[0],
             "history_full_start": valid_dates[0].strftime("%Y-%m-%d"),
             "n_display_days_3y": len(date_strs),
@@ -150,24 +228,30 @@ def build_dashboard_payload(
                 {"name": "CompaniesMarketCap", "coverage": "Live Snapshot", "fields": "Top 20 US-Listed Market Caps (USD Bn)"},
             ],
         },
+        "offhours": {
+            "active": has_offhours_update,
+            "market_date": last_market_price_date,
+            "social_date": last_social_date,
+            "n_days": max_offhours_days,
+            "by_ticker": offhours_by_ticker,
+        },
         "overview": {
             "cap_sent_z": round(cap_z, 3),
-            "cap_sent_index": round(float(last_agg["cap_sent_index"]), 1),
+            "cap_sent_index": round(cap_idx, 1),
             "cap_delta_5d": round(cap_z - float(prev5_agg["cap_sent_z"]), 3),
             "cap_delta_21d": round(cap_z - float(prev21_agg["cap_sent_z"]), 3),
+            "offhours_cap_delta_z": round(cap_z - close_cap_z, 3),
+            "close_cap_sent_z": round(close_cap_z, 3),
+            "close_cap_sent_index": round(close_cap_idx, 1),
+            "close_ew_sent_z": round(close_ew_z, 3),
+            "close_regime_label": close_r_label,
             "ew_sent_z": round(ew_z, 3),
-            "ew_sent_index": round(float(last_agg["ew_sent_index"]), 1),
-            "total_msg_vol": int(round(float(last_agg["total_msg_vol"]))),
+            "ew_sent_index": round(ew_idx, 1),
+            "total_msg_vol": live_total_msg_vol,
             "regime_key": r_key,
             "regime_label": r_label,
             "regime_tone": r_tone,
-            "breadth": {
-                "extreme_greed": int(last_agg["n_extreme_greed"]),
-                "bullish": int(last_agg["n_bullish"]),
-                "neutral": int(last_agg["n_neutral"]),
-                "bearish": int(last_agg["n_bearish"]),
-                "extreme_fear": int(last_agg["n_extreme_fear"]),
-            },
+            "breadth": live_breadth,
             "most_euphoric": {
                 "ticker": most_euphoric["ticker"],
                 "name": most_euphoric["name"],

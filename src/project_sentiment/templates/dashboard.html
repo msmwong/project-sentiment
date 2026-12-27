@@ -223,7 +223,8 @@
           <div class="flex flex-wrap items-center gap-2.5">
             <h1 class="text-lg sm:text-xl font-bold tracking-tight" style="color: var(--foreground);">Project Sentiment</h1>
             <span id="hdr-regime-badge" class="badge badge-neutral">● Neutral</span>
-            <span class="text-xs mono px-2 py-0.5 rounded" style="background: var(--sidebar); color: var(--muted-foreground);" id="hdr-as-of">As of —</span>
+            <span class="text-xs mono px-2 py-0.5 rounded" style="background: var(--sidebar); color: var(--muted-foreground);" id="hdr-market-date">Market Price: —</span>
+            <span class="text-xs mono px-2 py-0.5 rounded" style="background: var(--sidebar); color: var(--muted-foreground);" id="hdr-social-date">Social Posts: —</span>
           </div>
           <p class="text-xs mt-1" style="color: var(--muted-foreground);">
             Top 20 Largest US-Listed Stocks · Social Media Sentiment (3M–3Y) · VAR(5) Granger Lead-Lag &amp; Contrarian Extremes Backtest
@@ -280,9 +281,9 @@
                 <th class="sortable sticky-col" data-sort="rank"># / Ticker</th>
                 <th class="sortable" data-sort="sector">Sector</th>
                 <th class="sortable num" data-sort="mcap_bn">Mkt Cap ($B)</th>
-                <th class="sortable num" data-sort="close">Price</th>
+                <th class="sortable num" data-sort="close" id="th-price-hdr">Price</th>
                 <th class="sortable num" data-sort="ret_1m_pct">1M Ret</th>
-                <th class="sortable num" data-sort="sent_z_252">Sent Z (252D)</th>
+                <th class="sortable num" data-sort="sent_z_252" id="th-sentz-hdr">Sent Z (252D)</th>
                 <th class="sortable num" data-sort="sent_index">Index (0–100)</th>
                 <th class="sortable" data-sort="regime_label">Regime</th>
                 <th class="sortable num" data-sort="sent_delta_5d">5D ΔZ</th>
@@ -347,6 +348,7 @@
           <span class="flex items-center gap-1.5"><span style="color:var(--success);font-weight:700;">▲</span>Extreme Fear (Z ≤ −1.5σ)</span>
           <span class="flex items-center gap-1.5"><span style="color:var(--warning);font-weight:700;">▼</span>Extreme Greed (Z ≥ +1.5σ)</span>
           <span class="flex items-center gap-1.5"><span style="display:inline-block;width:12px;height:3px;background:var(--chart-3);border-radius:2px;"></span>Participation Ratio (Bottom Panel)</span>
+          <span id="legend-offhours" class="hidden flex items-center gap-1.5"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;border:2px solid var(--primary);background:var(--card);"></span>Off-Hours / Holiday Extension</span>
         </div>
       </div>
 
@@ -821,7 +823,24 @@
     function renderHeader() {
       const meta = PAYLOAD.meta;
       const ov = PAYLOAD.overview;
-      document.getElementById("hdr-as-of").textContent = `As of ${meta.as_of_date}`;
+      const mDate = meta.last_market_price_date || meta.as_of_date;
+      const sDate = meta.last_social_date || mDate;
+      const hasOff = Boolean(meta.has_offhours_update);
+
+      document.getElementById("hdr-market-date").textContent = `Market Price: ${mDate}`;
+      const socEl = document.getElementById("hdr-social-date");
+      const postShort = meta.last_social_post_hkt ? ` (${meta.last_social_post_hkt})` : "";
+      socEl.textContent = `Social Posts: ${sDate}${postShort}`;
+      if (hasOff) {
+        socEl.style.border = "1px solid color-mix(in srgb, var(--primary) 42%, transparent)";
+        socEl.style.background = "color-mix(in srgb, var(--primary) 10%, transparent)";
+        socEl.style.color = "var(--primary)";
+      } else {
+        socEl.style.border = "none";
+        socEl.style.background = "var(--sidebar)";
+        socEl.style.color = "var(--muted-foreground)";
+      }
+
       const badgeEl = document.getElementById("hdr-regime-badge");
       badgeEl.outerHTML = `<span id="hdr-regime-badge">${regimeBadge(
         `${ov.regime_label} (Z ${fmtSigned(ov.cap_sent_z, 2)})`,
@@ -836,22 +855,27 @@
     }
 
     function renderOverviewKpis() {
+      const meta = PAYLOAD.meta;
       const ov = PAYLOAD.overview;
       const b = ov.breadth;
       const hb = ov.headline_backtest;
       const total = Math.max(1, PAYLOAD.stocks.length);
+      const hasOff = Boolean(meta.has_offhours_update);
+      const mShort = (meta.last_market_price_date || meta.as_of_date || "").slice(5);
+      const sShort = (meta.last_social_date || meta.as_of_date || "").slice(5);
+      const kpi1Title = hasOff ? `Top-20 Sentiment (Live thru ${esc(sShort)})` : "Top-20 Cap-Weighted Sentiment";
+      const kpi1Sub = hasOff
+        ? `Off-Hrs Δ: <span style="color:${retColor(ov.offhours_cap_delta_z)}">${fmtSigned(ov.offhours_cap_delta_z, 2)}</span> vs ${esc(mShort)} close (${fmtSigned(ov.close_cap_sent_z, 2)}σ) · EW: ${fmtSigned(ov.ew_sent_z, 2)}σ`
+        : `5D Δ: <span style="color:${retColor(ov.cap_delta_5d)}">${fmtSigned(ov.cap_delta_5d, 2)}</span> · 21D Δ: <span style="color:${retColor(ov.cap_delta_21d)}">${fmtSigned(ov.cap_delta_21d, 2)}</span> · EW: ${fmtSigned(ov.ew_sent_z, 2)}σ`;
+
       const html = `
         <div class="panel p-4 flex flex-col justify-between gap-2">
-          <div class="text-xs font-semibold" style="color: var(--muted-foreground);">Top-20 Cap-Weighted Sentiment</div>
+          <div class="text-xs font-semibold" style="color: var(--muted-foreground);">${kpi1Title}</div>
           <div class="flex items-baseline gap-2.5">
             <span class="text-2xl font-bold mono">${fmtSigned(ov.cap_sent_z, 2)}σ</span>
             <span class="text-sm font-semibold mono" style="color: var(--muted-foreground);">${fmtNum(ov.cap_sent_index, 1)} / 100</span>
           </div>
-          <div class="text-xs mono" style="color: var(--muted-foreground);">
-            5D Δ: <span style="color:${retColor(ov.cap_delta_5d)}">${fmtSigned(ov.cap_delta_5d, 2)}</span> ·
-            21D Δ: <span style="color:${retColor(ov.cap_delta_21d)}">${fmtSigned(ov.cap_delta_21d, 2)}</span> ·
-            EW: ${fmtSigned(ov.ew_sent_z, 2)}σ
-          </div>
+          <div class="text-xs mono" style="color: var(--muted-foreground);">${kpi1Sub}</div>
         </div>
 
         <div class="panel p-4 flex flex-col justify-between gap-2">
@@ -938,6 +962,14 @@
 
     function renderOverview() {
       renderOverviewKpis();
+      const meta = PAYLOAD.meta;
+      const mShort = (meta.last_market_price_date || meta.as_of_date || "").slice(5);
+      const sShort = (meta.last_social_date || meta.as_of_date || "").slice(5);
+      const priceHdr = document.getElementById("th-price-hdr");
+      const sentHdr = document.getElementById("th-sentz-hdr");
+      if (priceHdr && mShort) priceHdr.textContent = `Price (${mShort})`;
+      if (sentHdr && sShort) sentHdr.textContent = `Sent Z (${sShort})`;
+
       const list = getFilteredSortedStocks();
       const isTable = state.overviewView === "table";
       document.getElementById("overview-table-wrap").classList.toggle("hidden", !isTable);
@@ -947,6 +979,9 @@
         const tbody = document.getElementById("screener-tbody");
         tbody.innerHTML = list.map((s) => {
           const redditTxt = s.reddit_rank ? `#${s.reddit_rank} (${s.reddit_mentions})` : (s.reddit_mentions > 0 ? `${s.reddit_mentions}` : "—");
+          const holDelta = (s.has_offhours_update && Math.abs(Number(s.offhours_delta_z || 0)) >= 0.01)
+            ? `<div class="text-xs mono" style="color:${retColor(s.offhours_delta_z)};font-weight:400;">(${fmtSigned(s.offhours_delta_z, 2)} hol)</div>`
+            : "";
           return `<tr class="clickable" data-ticker="${esc(s.ticker)}">
             <td class="sticky-col">
               <div class="flex items-center gap-2">
@@ -961,7 +996,7 @@
             <td class="num mono">${fmtNum(s.mcap_bn, 0)}</td>
             <td class="num mono">$${fmtNum(s.close, 2)}</td>
             <td class="num mono" style="color:${retColor(s.ret_1m_pct)}">${fmtSigned(s.ret_1m_pct, 1, "%")}</td>
-            <td class="num mono font-bold" style="color:${regimeColor(s.regime_tone)}">${fmtSigned(s.sent_z_252, 2)}σ</td>
+            <td class="num mono font-bold" style="color:${regimeColor(s.regime_tone)}">${fmtSigned(s.sent_z_252, 2)}σ${holDelta}</td>
             <td class="num mono">${fmtNum(s.sent_index, 1)}</td>
             <td>${regimeBadge(s.regime_label, s.regime_tone)}</td>
             <td class="num mono" style="color:${retColor(s.sent_delta_5d)}">${fmtSigned(s.sent_delta_5d, 2)}</td>
@@ -984,23 +1019,34 @@
       const dates = PAYLOAD.dates;
       const start = getSliceStart(dates.length, state.range);
       const slicedDates = dates.slice(start);
-      const n = slicedDates.length;
-      const W = 280, H = 108, pl = 28, pr = 8, pt = 8, pb = 18;
+      const offMeta = PAYLOAD.offhours || {};
+      const offActive = Boolean(offMeta.active);
+      const baseN = slicedDates.length;
+      const W = 280, H = 108, pl = 28, pr = 10, pt = 8, pb = 18;
       const pw = W - pl - pr, ph = H - pt - pb;
 
       wrap.innerHTML = list.map((s) => {
         const ser = PAYLOAD.series[s.ticker];
         const vals = ser.sent_z_252.slice(start);
+        const offTicker = offActive && offMeta.by_ticker ? offMeta.by_ticker[s.ticker] : null;
+        const nTotal = offTicker ? baseN + 1 : baseN;
         const yMap = (v) => pt + ((3.2 - Math.max(-3.2, Math.min(3.2, v))) / 6.4) * ph;
-        const xMap = (i) => pl + (i / Math.max(1, n - 1)) * pw;
+        const xMap = (i) => pl + (i / Math.max(1, nTotal - 1)) * pw;
         const y15 = yMap(1.5), ym15 = yMap(-1.5), y0 = yMap(0);
         const pathPts = [];
         vals.forEach((v, i) => {
           if (v !== null && v !== undefined) pathPts.push(`${xMap(i).toFixed(1)},${yMap(v).toFixed(1)}`);
         });
         const strokeCol = regimeColor(s.regime_tone);
+        let offSvg = "";
+        if (offTicker && vals.length > 0 && vals[vals.length - 1] !== null) {
+          const xPrev = xMap(baseN - 1), yPrev = yMap(vals[baseN - 1]);
+          const xOff = xMap(baseN), yOff = yMap(offTicker.sent_z_252);
+          offSvg = `<line x1="${xPrev.toFixed(1)}" y1="${yPrev.toFixed(1)}" x2="${xOff.toFixed(1)}" y2="${yOff.toFixed(1)}" stroke="${cssVar("--primary", "#1E3A5F")}" stroke-width="1.6" stroke-dasharray="2.5,2" />
+                    <circle cx="${xOff.toFixed(1)}" cy="${yOff.toFixed(1)}" r="3" fill="${cssVar("--card", "#FFFFFF")}" stroke="${cssVar("--primary", "#1E3A5F")}" stroke-width="1.6" />`;
+        }
         const firstDate = slicedDates[0] ? slicedDates[0].slice(2, 7) : "";
-        const lastDate = slicedDates[n - 1] ? slicedDates[n - 1].slice(2, 7) : "";
+        const lastDate = offTicker && offMeta.social_date ? offMeta.social_date.slice(2, 10) : (slicedDates[baseN - 1] ? slicedDates[baseN - 1].slice(2, 7) : "");
         return `<button type="button" class="panel p-3 text-left w-full hover:opacity-95 transition" style="cursor:pointer;" data-ticker="${esc(s.ticker)}">
           <div class="flex items-center justify-between gap-2 mb-1">
             <div>
@@ -1020,6 +1066,7 @@
             <text x="${pl}" y="${H - 3}" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">${esc(firstDate)}</text>
             <text x="${W - pr}" y="${H - 3}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${esc(lastDate)}</text>
             <polyline fill="none" stroke="${strokeCol}" stroke-width="1.6" points="${pathPts.join(" ")}" />
+            ${offSvg}
           </svg>
         </button>`;
       }).join("");
@@ -1060,22 +1107,30 @@
       const s = PAYLOAD.stocks.find((x) => x.ticker === state.selectedTicker) || PAYLOAD.stocks[0];
       const ser = PAYLOAD.series[s.ticker];
       const live = PAYLOAD.live[s.ticker] || {};
+      const mDate = s.last_market_price_date || PAYLOAD.meta.last_market_price_date || PAYLOAD.meta.as_of_date;
+      const sDate = s.last_social_date || PAYLOAD.meta.last_social_date || mDate;
+      const offBadge = s.has_offhours_update
+        ? ` <span class="badge badge-primary">Off-Hrs ${esc(s.n_offhours_days)}d: ${fmtSigned(s.offhours_delta_z, 2)}σ vs close</span>`
+        : "";
+      const postTs = s.last_social_post_utc
+        ? ` · Latest post: ${esc(s.last_social_post_utc.slice(5, 16).replace("T", " "))} UTC`
+        : "";
 
       // Hero info
       document.getElementById("stock-hero-info").innerHTML = `
         <div class="flex flex-wrap items-center gap-2.5">
           <h2 class="text-xl font-bold">${esc(s.ticker)}</h2>
           <span class="text-sm font-medium" style="color:var(--muted-foreground);">${esc(s.name)} · ${esc(s.sector)}</span>
-          ${regimeBadge(s.regime_label, s.regime_tone)}
+          ${regimeBadge(s.regime_label, s.regime_tone)}${offBadge}
         </div>
         <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mt-1 text-xs mono">
-          <span class="text-base font-bold">$${fmtNum(s.close, 2)}</span>
+          <span><span style="color:var(--muted-foreground);">Price (${esc(mDate)}):</span> <strong class="text-base">$${fmtNum(s.close, 2)}</strong></span>
           <span>1D: <strong style="color:${retColor(s.ret_1d_pct)}">${fmtSigned(s.ret_1d_pct, 2, "%")}</strong></span>
           <span>1M: <strong style="color:${retColor(s.ret_1m_pct)}">${fmtSigned(s.ret_1m_pct, 2, "%")}</strong></span>
           <span>3M: <strong style="color:${retColor(s.ret_3m_pct)}">${fmtSigned(s.ret_3m_pct, 2, "%")}</strong></span>
           <span>1Y: <strong style="color:${retColor(s.ret_1y_pct)}">${fmtSigned(s.ret_1y_pct, 1, "%")}</strong></span>
           <span style="color:var(--muted-foreground);">Mkt Cap: $${fmtNum(s.mcap_bn, 1)}B</span>
-          <span style="color:var(--muted-foreground);">Sent Z: <strong style="color:${regimeColor(s.regime_tone)}">${fmtSigned(s.sent_z_252, 2)}σ</strong> (${fmtNum(s.sent_index, 1)}/100)</span>
+          <span style="color:var(--muted-foreground);">Social (${esc(sDate)}): <strong style="color:${regimeColor(s.regime_tone)}">${fmtSigned(s.sent_z_252, 2)}σ</strong> (${fmtNum(s.sent_index, 1)}/100)${postTs}</span>
         </div>
       `;
 
@@ -1100,7 +1155,6 @@
       const dates = PAYLOAD.dates;
       const start = getSliceStart(dates.length, state.range);
       const sd = dates.slice(start);
-      const n = sd.length;
       const metricArr = ser[state.metric].slice(start);
       const zArr = ser.sent_z_252.slice(start);
       const priceArr = ser.close.slice(start);
@@ -1108,6 +1162,24 @@
       const idxArr = ser.sent_index.slice(start);
       const volArr = ser.msg_vol.slice(start);
       const partArr = ser.part_ratio.slice(start);
+
+      const offMeta = PAYLOAD.offhours || {};
+      const offPoint = (offMeta.active && offMeta.by_ticker && offMeta.by_ticker[s.ticker]) ? offMeta.by_ticker[s.ticker] : null;
+      const legendOff = document.getElementById("legend-offhours");
+      if (legendOff) legendOff.classList.toggle("hidden", !offPoint);
+
+      const baseN = sd.length;
+      if (offPoint) {
+        sd.push(offMeta.social_date || s.last_social_date);
+        metricArr.push(offPoint[state.metric]);
+        zArr.push(offPoint.sent_z_252);
+        priceArr.push(null);  // Market closed — Price line stops at last trading day
+        rawArr.push(offPoint.raw_sent);
+        idxArr.push(offPoint.sent_index);
+        volArr.push(offPoint.msg_vol);
+        partArr.push(offPoint.part_ratio);
+      }
+      const n = sd.length;
 
       const W = 980, H1 = 300, H2 = 115;
       const pl = 52, pr = 64, pt = 18, pb = 24;
@@ -1161,7 +1233,7 @@
                 <text x="${pl - 6}" y="${(y + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${tk}${unitSuffix}</text>`;
       }).join("");
 
-      // Right Y ticks (Price)
+      // Right Y ticks (Price — stops at baseN - 1 cleanly)
       let priceAxisSvg = "";
       let priceLineSvg = "";
       if (state.showPrice && validP.length > 1) {
@@ -1172,24 +1244,35 @@
           priceAxisSvg += `<text x="${W - pr + 6}" y="${(y + 4).toFixed(1)}" font-size="12" fill="${cssVar("--chart-2", "#0284C7")}">$${pv.toFixed(0)}</text>`;
         }
         const pPts = [];
-        priceArr.forEach((v, i) => {
+        for (let i = 0; i < baseN; i++) {
+          const v = priceArr[i];
           if (v !== null && v !== undefined) pPts.push(`${xMap(i).toFixed(1)},${ypMap(v).toFixed(1)}`);
-        });
+        }
         priceLineSvg = `<polyline fill="none" stroke="${cssVar("--chart-2", "#0284C7")}" stroke-width="1.6" stroke-dasharray="5,3" points="${pPts.join(" ")}" />`;
       }
 
-      // Sentiment line
+      // Sentiment line (solid for trading sessions, dashed extension + hollow dot for off-hours/holiday)
       const mPts = [];
-      metricArr.forEach((v, i) => {
+      for (let i = 0; i < baseN; i++) {
+        const v = metricArr[i];
         if (v !== null && v !== undefined) mPts.push(`${xMap(i).toFixed(1)},${yMap(v).toFixed(1)}`);
-      });
-      const sentLineSvg = `<polyline fill="none" stroke="${cssVar("--chart-1", "#1E3A5F")}" stroke-width="2.2" points="${mPts.join(" ")}" />`;
+      }
+      let sentLineSvg = `<polyline fill="none" stroke="${cssVar("--chart-1", "#1E3A5F")}" stroke-width="2.2" points="${mPts.join(" ")}" />`;
+      let offMarkerSvg = "";
+      if (offPoint && baseN > 0 && metricArr[baseN - 1] !== null && metricArr[baseN] !== null) {
+        const x1 = xMap(baseN - 1), y1 = yMap(metricArr[baseN - 1]);
+        const x2 = xMap(baseN), y2 = yMap(metricArr[baseN]);
+        offMarkerSvg = `
+          <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${cssVar("--primary", "#1E3A5F")}" stroke-width="2.0" stroke-dasharray="4,3" />
+          <circle cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="4.5" fill="${cssVar("--card", "#FFFFFF")}" stroke="${cssVar("--primary", "#1E3A5F")}" stroke-width="2.0" />
+        `;
+      }
 
-      // Extreme de-overlapped markers (10D cooldown)
+      // Extreme de-overlapped markers (10D cooldown on trading sessions)
       let markersSvg = "";
       if (state.showMarkers) {
         let lastFear = -99, lastGreed = -99;
-        for (let i = 0; i < n; i++) {
+        for (let i = 0; i < baseN; i++) {
           const z = zArr[i];
           const mv = metricArr[i];
           if (z === null || mv === null) continue;
@@ -1210,7 +1293,8 @@
       for (let k = 0; k < xTickCount; k++) {
         const idx = Math.round((k / Math.max(1, xTickCount - 1)) * (n - 1));
         const x = xMap(idx);
-        xTicksSvg += `<text x="${x.toFixed(1)}" y="${H1 - 5}" font-size="12" text-anchor="${k === 0 ? "start" : k === xTickCount - 1 ? "end" : "middle"}" fill="${cssVar("--muted-foreground", "#475569")}">${esc(sd[idx].slice(0, 7))}</text>`;
+        const lbl = (offPoint && idx === n - 1) ? sd[idx].slice(5) : sd[idx].slice(0, 7);
+        xTicksSvg += `<text x="${x.toFixed(1)}" y="${H1 - 5}" font-size="12" text-anchor="${k === 0 ? "start" : k === xTickCount - 1 ? "end" : "middle"}" fill="${offPoint && idx === n - 1 ? cssVar("--primary", "#1E3A5F") : cssVar("--muted-foreground", "#475569")}">${esc(lbl)}</text>`;
       }
 
       document.getElementById("stock-main-chart").innerHTML = `
@@ -1220,6 +1304,7 @@
           ${priceAxisSvg}
           ${priceLineSvg}
           ${sentLineSvg}
+          ${offMarkerSvg}
           ${markersSvg}
           ${xTicksSvg}
           <line id="main-crosshair" x1="0" y1="${pt}" x2="0" y2="${pt + ph1}" stroke="${cssVar("--muted-foreground", "#475569")}" stroke-width="1" stroke-dasharray="3,3" visibility="hidden" />
@@ -1237,16 +1322,28 @@
         const bh = (v / maxVol) * ph2;
         const x = xMap(i) - barW / 2;
         const y = 12 + ph2 - bh;
+        const isOffBar = Boolean(offPoint && i === n - 1);
         const col = (rawArr[i] || 0) >= 0 ? cssVar("--success", "#15803D") : cssVar("--error", "#B91C1C");
-        barsSvg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" opacity="0.48" />`;
+        if (isOffBar) {
+          barsSvg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${Math.max(3, barW).toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" fill-opacity="0.22" stroke="${cssVar("--primary", "#1E3A5F")}" stroke-width="1.2" stroke-dasharray="2,1.5" />`;
+        } else {
+          barsSvg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" opacity="0.48" />`;
+        }
       }
       const pRatioPts = [];
-      partArr.forEach((p, i) => {
+      for (let i = 0; i < baseN; i++) {
+        const p = partArr[i];
         if (p !== null && p !== undefined) {
           const y = 12 + (1 - Math.max(0, Math.min(1, p))) * ph2;
           pRatioPts.push(`${xMap(i).toFixed(1)},${y.toFixed(1)}`);
         }
-      });
+      }
+      let pOffLine = "";
+      if (offPoint && baseN > 0 && partArr[baseN - 1] !== null && partArr[baseN] !== null) {
+        const y1 = 12 + (1 - Math.max(0, Math.min(1, partArr[baseN - 1]))) * ph2;
+        const y2 = 12 + (1 - Math.max(0, Math.min(1, partArr[baseN]))) * ph2;
+        pOffLine = `<line x1="${xMap(baseN - 1).toFixed(1)}" y1="${y1.toFixed(1)}" x2="${xMap(baseN).toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${cssVar("--chart-3", "#D97706")}" stroke-width="1.6" stroke-dasharray="3,2" />`;
+      }
       document.getElementById("stock-vol-chart").innerHTML = `
         <svg id="stock-vol-svg" viewBox="0 0 ${W} ${H2}" class="w-full" style="display:block;height:auto;">
           <line x1="${pl}" y1="12" x2="${W - pr}" y2="12" stroke="${cssVar("--card-border", "#DCE3EC")}" stroke-width="1"/>
@@ -1257,8 +1354,9 @@
           <text x="${W - pr + 6}" y="${12 + ph2}" font-size="12" fill="${cssVar("--chart-3", "#D97706")}">0%</text>
           ${barsSvg}
           <polyline fill="none" stroke="${cssVar("--chart-3", "#D97706")}" stroke-width="1.6" points="${pRatioPts.join(" ")}" />
+          ${pOffLine}
           <line id="vol-crosshair" x1="0" y1="12" x2="0" y2="${12 + ph2}" stroke="${cssVar("--muted-foreground", "#475569")}" stroke-width="1" stroke-dasharray="3,3" visibility="hidden" />
-          <text x="${pl}" y="${H2 - 4}" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">Daily Stocktwits Message Volume (bars) &amp; Participation Ratio (amber line)</text>
+          <text x="${pl}" y="${H2 - 4}" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">Daily Stocktwits Message Volume (bars) &amp; Participation Ratio (amber line)${offPoint ? " · Dashed = Off-Hours / Holiday" : ""}</text>
         </svg>
       `;
 
@@ -1284,19 +1382,37 @@
           dot.setAttribute("cx", cx); dot.setAttribute("cy", yMap(mv)); dot.setAttribute("visibility", "visible");
         }
         const zVal = zArr[idx];
-        tip.innerHTML = `
-          <div class="font-bold mono mb-1" style="border-bottom:1px solid var(--card-border);padding-bottom:3px;">${esc(sd[idx])} · ${esc(s.ticker)}</div>
-          <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Price:</span><span class="mono font-semibold">$${fmtNum(priceArr[idx], 2)}</span></div>
-          <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Sent Z (252D):</span><span class="mono font-bold">${fmtSigned(zVal, 2)}σ</span></div>
-          <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">0–100 Index:</span><span class="mono">${fmtNum(idxArr[idx], 1)}</span></div>
-          <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Raw Sent:</span><span class="mono">${fmtSigned(rawArr[idx], 3)}</span></div>
-          <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Msg Vol:</span><span class="mono">${fmtInt(volArr[idx])}</span></div>
-          <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Part. Ratio:</span><span class="mono">${fmtNum((partArr[idx] || 0) * 100, 1, "", "%")}</span></div>
-        `;
+        const isOffIdx = Boolean(offPoint && idx === n - 1);
+        if (isOffIdx) {
+          const dailyRows = (offPoint.daily || []).map((d) =>
+            `<div class="flex justify-between gap-3 mono text-xs" style="color:var(--muted-foreground);"><span>${esc(d.date.slice(5))}:</span><span>sent ${fmtSigned(d.raw_sent, 3)} · ${fmtInt(d.msg_volume)}</span></div>`
+          ).join("");
+          tip.innerHTML = `
+            <div class="font-bold mono mb-1" style="border-bottom:1px solid var(--card-border);padding-bottom:3px;color:var(--primary);">${esc(sd[idx])} (Off-Hours / Holiday · ${offPoint.n_days}d rollup)</div>
+            <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Price:</span><span class="mono">Closed (Last $${fmtNum(s.close, 2)} on ${esc((s.last_market_price_date || "").slice(5))})</span></div>
+            <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Live Sent Z:</span><span class="mono font-bold">${fmtSigned(zVal, 2)}σ (${fmtSigned(offPoint.delta_z, 2)})</span></div>
+            <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">0–100 Index:</span><span class="mono">${fmtNum(idxArr[idx], 1)}</span></div>
+            <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Rollup Raw:</span><span class="mono">${fmtSigned(rawArr[idx], 3)}</span></div>
+            <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Avg Daily Vol:</span><span class="mono">${fmtInt(volArr[idx])}</span></div>
+            <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Part. Ratio:</span><span class="mono">${fmtNum((partArr[idx] || 0) * 100, 1, "", "%")}</span></div>
+            ${dailyRows ? `<div class="mt-1 pt-1" style="border-top:1px dashed var(--card-border);">${dailyRows}</div>` : ""}
+          `;
+        } else {
+          tip.innerHTML = `
+            <div class="font-bold mono mb-1" style="border-bottom:1px solid var(--card-border);padding-bottom:3px;">${esc(sd[idx])} · ${esc(s.ticker)}</div>
+            <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Price:</span><span class="mono font-semibold">$${fmtNum(priceArr[idx], 2)}</span></div>
+            <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Sent Z (252D):</span><span class="mono font-bold">${fmtSigned(zVal, 2)}σ</span></div>
+            <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">0–100 Index:</span><span class="mono">${fmtNum(idxArr[idx], 1)}</span></div>
+            <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Raw Sent:</span><span class="mono">${fmtSigned(rawArr[idx], 3)}</span></div>
+            <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Msg Vol:</span><span class="mono">${fmtInt(volArr[idx])}</span></div>
+            <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Part. Ratio:</span><span class="mono">${fmtNum((partArr[idx] || 0) * 100, 1, "", "%")}</span></div>
+          `;
+        }
         tip.style.display = "block";
         const wrapRect = wrap.getBoundingClientRect();
+        const tipW = isOffIdx ? 250 : 210;
         let leftPx = evt.clientX - wrapRect.left + 14;
-        if (leftPx + 210 > wrapRect.width) leftPx = evt.clientX - wrapRect.left - 215;
+        if (leftPx + tipW > wrapRect.width) leftPx = evt.clientX - wrapRect.left - tipW - 6;
         tip.style.left = Math.max(8, leftPx) + "px";
         tip.style.top = "12px";
       });
@@ -1793,6 +1909,7 @@
       const excl = PAYLOAD.audit.excluded_candidates || [];
       const completeCnt = PAYLOAD.audit.completeness.filter((x) => x.complete_3y).length;
       const clippedTotal = PAYLOAD.audit.completeness.reduce((a, b) => a + (b.n_clipped_outliers || 0), 0);
+      const m = PAYLOAD.meta;
 
       document.getElementById("audit-causality-card").innerHTML = `
         <h3 class="text-sm font-bold">Zero-Look-Ahead Causality &amp; Universe Audit</h3>
@@ -1801,6 +1918,7 @@
           <div class="flex justify-between mono"><span style="color:var(--muted-foreground);">Max Absolute Diff:</span><span>${Number(ca.max_abs_diff).toExponential(2)}</span></div>
           <div class="flex justify-between mono"><span style="color:var(--muted-foreground);">3Y History Completeness:</span><span>${completeCnt} / ${PAYLOAD.stocks.length} stocks (≥ 750 days)</span></div>
           <div class="flex justify-between mono"><span style="color:var(--muted-foreground);">Clipped Historical Outliers ([-1,1]):</span><span>${clippedTotal} obs</span></div>
+          <div class="flex justify-between gap-2"><span style="color:var(--muted-foreground);">Calendar Method:</span><span class="text-right">${esc(m.calendar_method || "Inter-session volume-weighted rollup")}</span></div>
         </div>
         <div class="pt-2 border-t text-xs space-y-1" style="border-color:var(--card-border);">
           <div class="font-semibold">Universe Exclusions &amp; Deduplications:</div>
@@ -1810,15 +1928,21 @@
 
       document.getElementById("audit-sources-card").innerHTML = `
         <h3 class="text-sm font-bold">Public Data Sources &amp; Freshness</h3>
+        <div class="grid grid-cols-2 gap-2 p-2.5 rounded text-xs mono" style="background:var(--sidebar);border:1px solid var(--card-border);">
+          <div><div style="color:var(--muted-foreground);">Last Market Price Date</div><div class="font-bold">${esc(m.last_market_price_date || m.as_of_date)}</div></div>
+          <div><div style="color:var(--muted-foreground);">Last Social Chart Date</div><div class="font-bold" style="color:${m.has_offhours_update ? "var(--primary)" : "var(--foreground)"};">${esc(m.last_social_date || m.as_of_date)}</div></div>
+          <div><div style="color:var(--muted-foreground);">Latest Social Stream Post</div><div class="font-bold">${esc(m.last_social_post_hkt || m.last_social_post_utc || "—")}</div></div>
+          <div><div style="color:var(--muted-foreground);">Off-Hours / Holiday Days</div><div class="font-bold">${esc(m.n_offhours_days || 0)} day(s)</div></div>
+        </div>
         <div class="space-y-2 text-xs">
-          ${PAYLOAD.meta.sources.map((src) => `
+          ${m.sources.map((src) => `
             <div class="p-2 rounded" style="background:var(--sidebar);border:1px solid var(--card-border);">
               <div class="flex justify-between gap-2"><strong style="color:var(--foreground);">${esc(src.name)}</strong><span class="mono" style="color:var(--primary);">${esc(src.coverage)}</span></div>
               <div style="color:var(--muted-foreground);">${esc(src.fields)}</div>
             </div>
           `).join("")}
           <div class="mono text-xs" style="color:var(--muted-foreground);">
-            Generated: ${esc(PAYLOAD.meta.generated_at_hkt)} · Market Caps: ${esc(PAYLOAD.meta.mcap_source)}
+            Generated: ${esc(m.generated_at_hkt)} · Market Caps: ${esc(m.mcap_source)}
           </div>
         </div>
       `;
