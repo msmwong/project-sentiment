@@ -1,0 +1,2046 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project Sentiment — Top 20 US Stocks Social Media Sentiment & Backtesting</title>
+  <meta name="description" content="Strictly causal social media sentiment dashboard (3M–3Y) for the Top 20 largest US-listed stocks, with VAR(5) Granger lead-lag tests and contrarian extremes backtesting." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231E3A5F'/%3E%3Cpath d='M6 21l6-7 5 4 9-10' fill='none' stroke='%2338BDF8' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--background);
+      color: var(--foreground);
+      font-size: 13px;
+      line-height: 1.45;
+      margin: 0;
+      padding: 0;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+    }
+    .panel-header {
+      background: var(--sidebar);
+      border-bottom: 1px solid var(--card-border);
+      border-radius: 10px 10px 0 0;
+    }
+    .tab-btn {
+      color: var(--muted-foreground);
+      border-bottom: 2px solid transparent;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      cursor: pointer;
+      transition: color 0.15s ease, border-color 0.15s ease;
+      background: transparent;
+    }
+    .tab-btn:hover { color: var(--foreground); }
+    .tab-btn.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+    }
+    .pill-track {
+      background: var(--sidebar);
+      border: 1px solid var(--card-border);
+      border-radius: 8px;
+      padding: 2px;
+      display: inline-flex;
+      gap: 2px;
+    }
+    .seg-btn {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 6px;
+      color: var(--muted-foreground);
+      cursor: pointer;
+      white-space: nowrap;
+      background: transparent;
+      border: none;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .seg-btn:hover { color: var(--foreground); }
+    .seg-btn.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+    .ctrl-btn {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease;
+    }
+    .ctrl-btn:hover { background: var(--accent); }
+    .ticker-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--card-border);
+      background: var(--card);
+      color: var(--foreground);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .ticker-pill:hover { background: var(--accent); }
+    .ticker-pill.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    table.data-table thead th {
+      background: var(--sidebar);
+      color: var(--muted-foreground);
+      font-weight: 600;
+      text-align: left;
+      padding: 8px 7px;
+      border-bottom: 1px solid var(--card-border);
+      white-space: nowrap;
+      user-select: none;
+    }
+    table.data-table thead th.sortable { cursor: pointer; }
+    table.data-table thead th.sortable:hover { color: var(--foreground); }
+    table.data-table tbody td {
+      padding: 7px 7px;
+      border-bottom: 1px solid var(--card-border);
+      white-space: nowrap;
+      vertical-align: middle;
+    }
+    table.data-table tbody tr.clickable:hover {
+      background: var(--accent);
+      cursor: pointer;
+    }
+    table.data-table .num { text-align: right; }
+    table.data-table th.sticky-col,
+    table.data-table td.sticky-col {
+      position: sticky;
+      left: 0;
+      z-index: 2;
+      background: var(--card);
+    }
+    table.data-table thead th.sticky-col {
+      background: var(--sidebar);
+      z-index: 3;
+    }
+    table.data-table tbody tr.clickable:hover td.sticky-col {
+      background: var(--accent);
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge-bullish {
+      color: var(--success);
+      background: color-mix(in srgb, var(--success) 13%, transparent);
+      border: 1px solid color-mix(in srgb, var(--success) 36%, transparent);
+    }
+    .badge-bearish {
+      color: var(--error);
+      background: color-mix(in srgb, var(--error) 13%, transparent);
+      border: 1px solid color-mix(in srgb, var(--error) 36%, transparent);
+    }
+    .badge-caution {
+      color: var(--warning);
+      background: color-mix(in srgb, var(--warning) 13%, transparent);
+      border: 1px solid color-mix(in srgb, var(--warning) 36%, transparent);
+    }
+    .badge-neutral {
+      color: var(--muted-foreground);
+      background: color-mix(in srgb, var(--muted-foreground) 12%, transparent);
+      border: 1px solid color-mix(in srgb, var(--muted-foreground) 30%, transparent);
+    }
+    .badge-primary {
+      color: var(--primary);
+      background: color-mix(in srgb, var(--primary) 13%, transparent);
+      border: 1px solid color-mix(in srgb, var(--primary) 36%, transparent);
+    }
+    .chart-tooltip {
+      position: absolute;
+      pointer-events: none;
+      z-index: 30;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+      min-width: 195px;
+      display: none;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 14, 24, 0.56);
+      z-index: 60;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+  </style>
+</head>
+<body>
+  <script id="dashboard-data" type="application/json">__DASHBOARD_PAYLOAD_JSON__</script>
+
+  <!-- Main Container -->
+  <div class="max-w-[1440px] mx-auto px-3 sm:px-5 py-4 space-y-4 min-w-0">
+
+    <!-- Header -->
+    <header class="panel px-4 py-3 flex flex-col gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight" style="color: var(--foreground);">Project Sentiment</h1>
+            <span id="hdr-regime-badge" class="badge badge-neutral">● Neutral</span>
+            <span class="text-xs mono px-2 py-0.5 rounded" style="background: var(--sidebar); color: var(--muted-foreground);" id="hdr-as-of">As of —</span>
+          </div>
+          <p class="text-xs mt-1" style="color: var(--muted-foreground);">
+            Top 20 Largest US-Listed Stocks · Social Media Sentiment (3M–3Y) · VAR(5) Granger Lead-Lag &amp; Contrarian Extremes Backtest
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="pill-track" id="global-range-bar" role="group" aria-label="Chart range">
+            <button type="button" class="seg-btn" data-range="3M">3M</button>
+            <button type="button" class="seg-btn" data-range="6M">6M</button>
+            <button type="button" class="seg-btn active" data-range="1Y">1Y</button>
+            <button type="button" class="seg-btn" data-range="2Y">2Y</button>
+            <button type="button" class="seg-btn" data-range="3Y">3Y</button>
+          </div>
+          <button type="button" id="theme-toggle-btn" class="ctrl-btn" title="Toggle Light / Dark theme">Theme</button>
+          <button type="button" id="refresh-open-btn" class="ctrl-btn" style="border-color: var(--primary); color: var(--primary);">↻ Refresh</button>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="flex items-center gap-1 overflow-x-auto border-t pt-1 -mb-3" style="border-color: var(--card-border);">
+        <button type="button" class="tab-btn active" data-tab="overview">1. Top 20 Overview</button>
+        <button type="button" class="tab-btn" data-tab="stock">2. Stock Deep-Dive (3M–3Y)</button>
+        <button type="button" class="tab-btn" data-tab="leadlag">3. Lead-Lag &amp; Granger</button>
+        <button type="button" class="tab-btn" data-tab="backtest">4. Contrarian Backtest &amp; Audit</button>
+      </nav>
+    </header>
+
+    <!-- TAB 1: TOP 20 MARKET OVERVIEW -->
+    <section id="tab-overview" class="space-y-4">
+      <!-- 4 KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3" id="overview-kpis"></div>
+
+      <!-- View Switcher + Filter Bar -->
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="pill-track" id="overview-view-bar">
+            <button type="button" class="seg-btn active" data-view="table">Screener Table</button>
+            <button type="button" class="seg-btn" data-view="grid">20-Stock Chart Grid</button>
+          </div>
+          <input id="overview-search" type="text" placeholder="Filter ticker or sector…" class="ctrl-btn text-xs px-3 py-1.5" style="min-width: 180px; cursor: text;" />
+        </div>
+        <div class="text-xs" style="color: var(--muted-foreground);">
+          Click any stock row or mini-chart to open its interactive 3M–3Y Deep-Dive
+        </div>
+      </div>
+
+      <!-- Screener Table View -->
+      <div id="overview-table-wrap" class="panel overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="data-table" id="screener-table">
+            <thead>
+              <tr>
+                <th class="sortable sticky-col" data-sort="rank"># / Ticker</th>
+                <th class="sortable" data-sort="sector">Sector</th>
+                <th class="sortable num" data-sort="mcap_bn">Mkt Cap ($B)</th>
+                <th class="sortable num" data-sort="close">Price</th>
+                <th class="sortable num" data-sort="ret_1m_pct">1M Ret</th>
+                <th class="sortable num" data-sort="sent_z_252">Sent Z (252D)</th>
+                <th class="sortable num" data-sort="sent_index">Index (0–100)</th>
+                <th class="sortable" data-sort="regime_label">Regime</th>
+                <th class="sortable num" data-sort="sent_delta_5d">5D ΔZ</th>
+                <th class="sortable num" data-sort="msg_volume">Msg Vol (Z)</th>
+                <th class="sortable num" data-sort="participation_ratio">Part. Ratio</th>
+                <th class="sortable num" data-sort="reddit_mentions">Reddit Buzz</th>
+                <th>63D Z-Trend</th>
+              </tr>
+            </thead>
+            <tbody id="screener-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 20-Stock Small Multiples Grid View -->
+      <div id="overview-grid-wrap" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+    </section>
+
+    <!-- TAB 2: SINGLE-STOCK DEEP-DIVE -->
+    <section id="tab-stock" class="hidden space-y-4">
+      <!-- 20-Stock Pill Selector -->
+      <div class="panel p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2 text-xs" style="color: var(--muted-foreground);">
+          <span>Select any Top 20 stock (← / → arrow keys supported):</span>
+          <span id="stock-selected-count" class="mono">20 / 20 complete 3Y history</span>
+        </div>
+        <div id="stock-pill-strip" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <!-- Single Stock Header & Controls -->
+      <div class="panel p-4 space-y-3">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div id="stock-hero-info" class="min-w-0"></div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="pill-track" id="stock-range-bar">
+              <button type="button" class="seg-btn" data-range="3M">3M</button>
+              <button type="button" class="seg-btn" data-range="6M">6M</button>
+              <button type="button" class="seg-btn active" data-range="1Y">1Y</button>
+              <button type="button" class="seg-btn" data-range="2Y">2Y</button>
+              <button type="button" class="seg-btn" data-range="3Y">3Y</button>
+            </div>
+            <div class="pill-track" id="stock-metric-bar">
+              <button type="button" class="seg-btn active" data-metric="sent_z_252">Z-Score (252D)</button>
+              <button type="button" class="seg-btn" data-metric="sent_index">0–100 Index</button>
+              <button type="button" class="seg-btn" data-metric="raw_sent">Raw Sentiment</button>
+            </div>
+            <button type="button" id="toggle-price-btn" class="ctrl-btn" style="border-color: var(--primary); color: var(--primary);">Price Overlay: ON</button>
+            <button type="button" id="toggle-markers-btn" class="ctrl-btn" style="border-color: var(--primary); color: var(--primary);">Extremes: ON</button>
+          </div>
+        </div>
+
+        <!-- Synchronized Dual-Panel SVG Chart -->
+        <div class="relative w-full overflow-x-auto" id="stock-chart-wrap">
+          <div id="stock-main-chart" class="w-full min-w-[320px]"></div>
+          <div id="stock-vol-chart" class="w-full min-w-[320px] mt-1"></div>
+          <div id="stock-chart-tooltip" class="chart-tooltip"></div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-4 text-xs pt-1 border-t" style="border-color: var(--card-border); color: var(--muted-foreground);">
+          <span class="flex items-center gap-1.5"><span style="display:inline-block;width:14px;height:3px;background:var(--chart-1);border-radius:2px;"></span>Sentiment (Selected Metric)</span>
+          <span class="flex items-center gap-1.5"><span style="display:inline-block;width:14px;height:2px;background:var(--chart-2);border-radius:2px;border-top:2px dashed var(--chart-2);"></span>Stock Price (Right Axis)</span>
+          <span class="flex items-center gap-1.5"><span style="color:var(--success);font-weight:700;">▲</span>Extreme Fear (Z ≤ −1.5σ)</span>
+          <span class="flex items-center gap-1.5"><span style="color:var(--warning);font-weight:700;">▼</span>Extreme Greed (Z ≥ +1.5σ)</span>
+          <span class="flex items-center gap-1.5"><span style="display:inline-block;width:12px;height:3px;background:var(--chart-3);border-radius:2px;"></span>Participation Ratio (Bottom Panel)</span>
+        </div>
+      </div>
+
+      <!-- 3-Column Single Stock Insight Row -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
+        <!-- Col 1: 61D Bull/Bear & Social Footprint -->
+        <div class="panel p-4 space-y-3" id="stock-bullbear-card"></div>
+        <!-- Col 2: Stock Lead-Lag & Contrarian Mini-Scorecard -->
+        <div class="panel p-4 space-y-3" id="stock-quant-card"></div>
+        <!-- Col 3: Live Stocktwits Social Stream -->
+        <div class="panel p-4 space-y-2.5" id="stock-stream-card"></div>
+      </div>
+    </section>
+
+    <!-- TAB 3: LEAD-LAG & GRANGER CAUSALITY -->
+    <section id="tab-leadlag" class="hidden space-y-4">
+      <!-- Synthesis Banner + Controls -->
+      <div class="panel p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold">Empirical Lead-Lag &amp; VAR(5) Granger Causality Analysis</h2>
+            <p class="text-xs mt-0.5" style="color: var(--muted-foreground);">
+              Tests whether sentiment levels predict future returns (<span class="mono">Sent → Ret</span>) or past returns drive sentiment (<span class="mono">Ret → Sent</span>), avoiding first-difference smoothing artifacts.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="pill-track" id="ll-window-bar">
+              <button type="button" class="seg-btn active" data-win="3y">3Y Window</button>
+              <button type="button" class="seg-btn" data-win="full">Full ~4.5Y Cycle</button>
+            </div>
+            <select id="ll-overlay-select" class="ctrl-btn text-xs">
+              <option value="">Overlay: None (Top-20 Mean Only)</option>
+            </select>
+          </div>
+        </div>
+        <div id="ll-synthesis-box" class="p-3 rounded-lg text-xs" style="background: var(--sidebar); border: 1px solid var(--card-border);"></div>
+      </div>
+
+      <!-- Cross-Correlation Bar Chart -->
+      <div class="panel p-4 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-bold">Cross-Correlation: <span class="mono">corr(Sentiment Z[t], Daily Return[t + L])</span></h3>
+            <p class="text-xs" style="color: var(--muted-foreground);">
+              Negative lags (<span class="mono">L &lt; 0</span>): <strong>Price leads Sentiment</strong> · <span class="mono">L = 0</span>: Same-Day Co-movement · Positive lags (<span class="mono">L &gt; 0</span>): <strong>Sentiment leads Price</strong>
+            </p>
+          </div>
+          <span class="text-xs mono" id="ll-ci-label" style="color: var(--muted-foreground);">95% CI: —</span>
+        </div>
+        <div id="ll-chart" class="w-full overflow-x-auto"></div>
+      </div>
+
+      <!-- 20-Stock Granger Table -->
+      <div class="panel overflow-hidden">
+        <div class="panel-header px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-bold">20-Stock VAR(5) Granger Causality Scorecard (α = 0.05)</h3>
+          <span class="text-xs mono" id="ll-summary-counts" style="color: var(--muted-foreground);">—</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="data-table" id="granger-table">
+            <thead>
+              <tr>
+                <th class="sortable sticky-col" data-gsort="ticker">Ticker</th>
+                <th class="sortable num" data-gsort="corr_past_21d">Past 21D r</th>
+                <th class="sortable num" data-gsort="corr_past_5d">Past 5D r</th>
+                <th class="sortable num" data-gsort="corr_same_day">Same-Day r</th>
+                <th class="sortable num" data-gsort="corr_fwd_5d">Fwd 5D r</th>
+                <th class="sortable num" data-gsort="corr_fwd_21d">Fwd 21D r</th>
+                <th class="sortable num" data-gsort="corr_fwd_63d">Fwd 63D r</th>
+                <th class="sortable num" data-gsort="s2r_f">Sent→Ret F</th>
+                <th class="sortable num" data-gsort="s2r_p">Sent→Ret p</th>
+                <th class="sortable num" data-gsort="s2r_coef_sum">Σβ (Sign)</th>
+                <th class="sortable num" data-gsort="r2s_f">Ret→Sent F</th>
+                <th class="sortable num" data-gsort="r2s_p">Ret→Sent p</th>
+                <th class="sortable" data-gsort="verdict">Verdict</th>
+              </tr>
+            </thead>
+            <tbody id="granger-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: CONTRARIAN EXTREMES, STRATEGY BACKTEST & AUDIT -->
+    <section id="tab-backtest" class="hidden space-y-4">
+      <!-- Controls -->
+      <div class="panel p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold">Contrarian Extremes Event Study &amp; Strategy Backtest</h2>
+          <p class="text-xs mt-0.5" style="color: var(--muted-foreground);">
+            Strictly causal <span class="mono">T+1</span> execution, <span class="mono">5 bps</span> one-way transaction costs, Welch's t-tests vs. Neutral, and 70/30 In-Sample / Out-of-Sample split.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="pill-track" id="bt-window-bar">
+            <button type="button" class="seg-btn active" data-win="3y">3Y Window</button>
+            <button type="button" class="seg-btn" data-win="full">Full ~4.5Y</button>
+          </div>
+          <div class="pill-track" id="bt-excess-bar">
+            <button type="button" class="seg-btn active" data-mode="excess">Excess vs SPY</button>
+            <button type="button" class="seg-btn" data-mode="raw">Raw Return</button>
+          </div>
+          <div class="pill-track" id="bt-event-bar">
+            <button type="button" class="seg-btn active" data-ev="events">De-Overlapped (10D)</button>
+            <button type="button" class="seg-btn" data-ev="all">All Signal Days</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Conditional Forward-Return Grouped Bar Chart -->
+      <div class="panel p-4 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-bold" id="bt-extremes-title">Forward Returns After Extreme Sentiment Signals</h3>
+          <span class="text-xs mono" id="bt-lag-robust-note" style="color: var(--muted-foreground);">Execution check: T+1 close</span>
+        </div>
+        <div id="bt-extremes-chart" class="w-full overflow-x-auto"></div>
+      </div>
+
+      <!-- Statistical Significance Table -->
+      <div class="panel overflow-hidden">
+        <div class="panel-header px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-bold">Conditional Forward-Return Matrix &amp; T+1 vs T+2 Execution Lag Check</h3>
+          <span class="text-xs" style="color: var(--muted-foreground);">p-value via two-sided Welch's t-test vs. Neutral baseline</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="data-table" id="bt-extremes-table">
+            <thead>
+              <tr>
+                <th class="sticky-col">Signal Bucket</th>
+                <th class="num">5D Mean (n)</th>
+                <th class="num">5D Hit%</th>
+                <th class="num">10D Mean (n)</th>
+                <th class="num">21D Mean (n)</th>
+                <th class="num">21D Hit% / p</th>
+                <th class="num">63D Mean (n)</th>
+                <th class="num">63D Med / Hit%</th>
+                <th class="num">63D Avg DD</th>
+                <th class="num">63D p-val</th>
+                <th class="num">T+2 21D Check</th>
+              </tr>
+            </thead>
+            <tbody id="bt-extremes-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Strategy Backtest Equity & Drawdown -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
+        <div class="panel p-4 lg:col-span-2 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold">Weekly Cross-Sectional Rotation &amp; Tactical Overlay (NAV = 100)</h3>
+              <p class="text-xs" style="color: var(--muted-foreground);">Vertical dashed line marks 70% In-Sample / 30% Out-of-Sample split (<span class="mono" id="bt-split-date">—</span>)</p>
+            </div>
+          </div>
+          <div id="bt-equity-chart" class="w-full overflow-x-auto"></div>
+          <div id="bt-dd-chart" class="w-full overflow-x-auto mt-1"></div>
+          <div class="flex flex-wrap items-center gap-3 text-xs pt-1" style="color: var(--muted-foreground);">
+            <span class="flex items-center gap-1"><span style="width:12px;height:3px;background:var(--success);display:inline-block;"></span>Contrarian Bottom-5</span>
+            <span class="flex items-center gap-1"><span style="width:12px;height:3px;background:var(--chart-1);display:inline-block;"></span>Avg Single-Stock Overlay</span>
+            <span class="flex items-center gap-1"><span style="width:12px;height:2px;background:var(--muted-foreground);display:inline-block;"></span>Equal-Weight Top 20</span>
+            <span class="flex items-center gap-1"><span style="width:12px;height:3px;background:var(--warning);display:inline-block;"></span>Momentum Top-5</span>
+            <span class="flex items-center gap-1"><span style="width:12px;height:2px;background:var(--chart-2);display:inline-block;"></span>SPY</span>
+          </div>
+        </div>
+
+        <div class="panel p-4 space-y-2">
+          <h3 class="text-sm font-bold">Market-Neutral Contrarian L/S (50/50)</h3>
+          <p class="text-xs" style="color: var(--muted-foreground);">Long 5 lowest Sent-Z / Short 5 highest Sent-Z (100% gross, weekly rebalance, net of 5 bps cost)</p>
+          <div id="bt-ls-chart" class="w-full overflow-x-auto"></div>
+          <div id="bt-ls-stats" class="text-xs space-y-1 pt-2 border-t" style="border-color: var(--card-border);"></div>
+        </div>
+      </div>
+
+      <!-- IS/OOS Strategy Performance Table -->
+      <div class="panel overflow-hidden">
+        <div class="panel-header px-4 py-2.5">
+          <h3 class="text-sm font-bold">Portfolio Performance Summary — Full / 70% In-Sample / 30% Out-of-Sample (Net of 5 bps Cost)</h3>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th class="sticky-col">Strategy</th>
+                <th class="num">Full CAGR</th>
+                <th class="num">Full Vol</th>
+                <th class="num">Full Sharpe</th>
+                <th class="num">Full Max DD</th>
+                <th class="num">IS Sharpe</th>
+                <th class="num">OOS CAGR</th>
+                <th class="num">OOS Sharpe</th>
+                <th class="num">Ann. Turnover</th>
+              </tr>
+            </thead>
+            <tbody id="bt-strat-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Per-Stock Contrarian Scorecard -->
+      <div class="panel overflow-hidden">
+        <div class="panel-header px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-bold">20-Stock Contrarian Effectiveness &amp; Unlevered Tactical Overlay (55%–100%)</h3>
+          <span class="text-xs" style="color: var(--muted-foreground);">De-overlapped excess returns vs. SPY (T+1 execution)</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="data-table" id="per-stock-bt-table">
+            <thead>
+              <tr>
+                <th class="sticky-col">Ticker</th>
+                <th class="num">Fear Evts</th>
+                <th class="num">Fear 21D Ex</th>
+                <th class="num">Fear 63D Ex</th>
+                <th class="num">Greed Evts</th>
+                <th class="num">Greed 5D Ex</th>
+                <th class="num">Greed 21D Ex</th>
+                <th class="num">Fear−Greed 21D</th>
+                <th class="num">Overlay Sharpe</th>
+                <th class="num">B&amp;H Sharpe</th>
+                <th class="num">Overlay DD</th>
+                <th class="num">B&amp;H DD</th>
+                <th>Verdict</th>
+              </tr>
+            </thead>
+            <tbody id="per-stock-bt-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Causality & Data Provenance Audit -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <div class="panel p-4 space-y-2.5" id="audit-causality-card"></div>
+        <div class="panel p-4 space-y-2.5" id="audit-sources-card"></div>
+      </div>
+    </section>
+
+    <footer class="text-xs text-center py-2" style="color: var(--muted-foreground);">
+      Independent quantitative research dashboard built from free public data feeds (Stocktwits, Yahoo Finance, ApeWisdom Reddit, CompaniesMarketCap). Informational purposes only — not investment advice.
+    </footer>
+  </div>
+
+  <!-- Refresh Data Modal -->
+  <div id="refresh-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="refresh-modal-title">
+    <div class="panel w-full max-w-lg p-5 space-y-4">
+      <div class="flex items-center justify-between border-b pb-2.5" style="border-color: var(--card-border);">
+        <h3 id="refresh-modal-title" class="text-base font-bold">Refresh Dashboard Data</h3>
+        <button type="button" id="refresh-close-btn" class="ctrl-btn">✕ Close</button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div class="p-3 rounded-lg space-y-2" style="background: var(--sidebar); border: 1px solid var(--card-border);">
+          <div class="font-bold">Option 1 — Pull Latest Published JSON (Zero Setup)</div>
+          <p style="color: var(--muted-foreground);">Reloads <span class="mono">dashboard_payload.json</span> with cache-busting query string and updates all charts in place.</p>
+          <button type="button" id="btn-pull-latest" class="ctrl-btn" style="background: var(--primary); color: var(--primary-foreground); border-color: var(--primary);">Pull Latest Published Data</button>
+        </div>
+        <div id="local-server-box" class="p-3 rounded-lg space-y-2 hidden" style="background: var(--sidebar); border: 1px solid var(--card-border);">
+          <div class="font-bold">Option 2 — Live Local Server Refresh</div>
+          <p style="color: var(--muted-foreground);">Detected local <span class="mono">sentiment-dash serve</span> backend. Re-fetches all public APIs and rebuilds now.</p>
+          <button type="button" id="btn-local-refresh" class="ctrl-btn" style="border-color: var(--success); color: var(--success);">Run Live Refresh Now</button>
+        </div>
+        <div class="p-3 rounded-lg space-y-2" style="background: var(--sidebar); border: 1px solid var(--card-border);">
+          <div class="font-bold">Option 3 — Trigger GitHub Actions Refresh</div>
+          <p style="color: var(--muted-foreground);">Optional browser-local Fine-Grained PAT (<span class="mono">Actions: Read &amp; write</span>, stored only in <span class="mono">localStorage</span>) to dispatch <span class="mono">daily_refresh.yml</span> directly.</p>
+          <div class="flex flex-wrap gap-2">
+            <input id="gh-pat-input" type="password" placeholder="github_pat_..." class="ctrl-btn flex-1 mono" style="cursor: text; min-width: 180px;" />
+            <button type="button" id="btn-gh-dispatch" class="ctrl-btn">Dispatch Workflow</button>
+          </div>
+          <a id="gh-actions-link" href="https://github.com/msmwong/project-sentiment/actions" target="_blank" rel="noopener noreferrer" class="underline inline-block mt-1" style="color: var(--link);">Open GitHub Actions UI →</a>
+        </div>
+        <div id="refresh-status-msg" class="mono text-xs" style="color: var(--muted-foreground);"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    "use strict";
+
+    // =========================================================================
+    // 1. STANDALONE vs. HOST THEME BOOTSTRAP (Never overrides :root CSS tokens)
+    // =========================================================================
+    const THEMES = {
+      light: {
+        "--background": "#F4F6F9",
+        "--content": "#F4F6F9",
+        "--card": "#FFFFFF",
+        "--sidebar": "#EDF1F6",
+        "--card-border": "#DCE3EC",
+        "--border": "#C2CDD9",
+        "--foreground": "#0F172A",
+        "--muted-foreground": "#475569",
+        "--primary": "#1E3A5F",
+        "--primary-foreground": "#FFFFFF",
+        "--secondary": "#EDF1F6",
+        "--accent": "#E2E8F0",
+        "--link": "#1E3A5F",
+        "--success": "#15803D",
+        "--warning": "#B45309",
+        "--error": "#B91C1C",
+        "--chart-1": "#1E3A5F",
+        "--chart-2": "#0284C7",
+        "--chart-3": "#D97706",
+        "--chart-4": "#0D9488",
+        "--chart-5": "#475569",
+        "--chart-6": "#BE123C",
+      },
+      dark: {
+        "--background": "#0B111E",
+        "--content": "#0E1525",
+        "--card": "#121B2E",
+        "--sidebar": "#18243D",
+        "--card-border": "#243452",
+        "--border": "#334769",
+        "--foreground": "#F1F5F9",
+        "--muted-foreground": "#94A3B8",
+        "--primary": "#38BDF8",
+        "--primary-foreground": "#0B111E",
+        "--secondary": "#18243D",
+        "--accent": "#1E2D4A",
+        "--link": "#38BDF8",
+        "--success": "#22C55E",
+        "--warning": "#F59E0B",
+        "--error": "#EF4444",
+        "--chart-1": "#38BDF8",
+        "--chart-2": "#94A3B8",
+        "--chart-3": "#F59E0B",
+        "--chart-4": "#2DD4BF",
+        "--chart-5": "#64748B",
+        "--chart-6": "#FB7185",
+      },
+    };
+
+    const hostInjected = Boolean(getComputedStyle(document.documentElement).getPropertyValue("--background").trim());
+    let currentTheme = "light";
+    if (!hostInjected) {
+      const saved = localStorage.getItem("project_sentiment_theme");
+      currentTheme = saved === "dark" ? "dark" : "light";
+      applyStandaloneTheme(currentTheme);
+    } else {
+      currentTheme = document.documentElement.classList.contains("dark") ? "dark" : "light";
+    }
+
+    function applyStandaloneTheme(name) {
+      const tokens = THEMES[name] || THEMES.light;
+      Object.keys(tokens).forEach((k) => {
+        document.documentElement.style.setProperty(k, tokens[k]);
+      });
+      document.documentElement.setAttribute("data-theme", name);
+    }
+
+    function cssVar(name, fallback) {
+      const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      return v || fallback;
+    }
+
+    // =========================================================================
+    // 2. DATA & STATE
+    // =========================================================================
+    let PAYLOAD = JSON.parse(document.getElementById("dashboard-data").textContent);
+
+    const RANGE_BARS = { "3M": 63, "6M": 126, "1Y": 252, "2Y": 504, "3Y": 756 };
+
+    const state = {
+      tab: "overview",
+      range: "1Y",
+      overviewView: "table",
+      overviewSearch: "",
+      sortCol: "rank",
+      sortAsc: true,
+      selectedTicker: "NVDA",
+      metric: "sent_z_252",
+      showPrice: true,
+      showMarkers: true,
+      llWindow: "3y",
+      llOverlayTicker: "",
+      gSortCol: "r2s_f",
+      gSortAsc: false,
+      btWindow: "3y",
+      btMode: "excess",
+      btEv: "events",
+    };
+
+    // =========================================================================
+    // 3. SAFE HELPERS
+    // =========================================================================
+    function esc(str) {
+      return String(str == null ? "" : str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function fmtNum(v, digits = 2, prefix = "", suffix = "") {
+      if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
+      const n = Number(v);
+      return prefix + n.toFixed(digits) + suffix;
+    }
+
+    function fmtSigned(v, digits = 2, suffix = "") {
+      if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
+      const n = Number(v);
+      const s = n > 0 ? "+" : "";
+      return s + n.toFixed(digits) + suffix;
+    }
+
+    function fmtInt(v) {
+      if (v === null || v === undefined || Number.isNaN(Number(v))) return "—";
+      return Math.round(Number(v)).toLocaleString("en-US");
+    }
+
+    function fmtP(p) {
+      if (p === null || p === undefined || Number.isNaN(Number(p))) return "—";
+      const n = Number(p);
+      if (n < 0.001) return n.toExponential(1);
+      return n.toFixed(4);
+    }
+
+    function regimeBadge(label, tone) {
+      const glyph = tone === "bullish" ? "▲" : tone === "bearish" ? "▼" : tone === "caution" ? "◆" : "●";
+      const cls =
+        tone === "bullish" ? "badge-bullish" :
+        tone === "bearish" ? "badge-bearish" :
+        tone === "caution" ? "badge-caution" : "badge-neutral";
+      return `<span class="badge ${cls}">${glyph} ${esc(label)}</span>`;
+    }
+
+    function retColor(v) {
+      if (v === null || v === undefined) return "var(--muted-foreground)";
+      return Number(v) > 0 ? "var(--success)" : Number(v) < 0 ? "var(--error)" : "var(--muted-foreground)";
+    }
+
+    function regimeColor(tone) {
+      return tone === "bullish" ? "var(--success)" :
+             tone === "bearish" ? "var(--error)" :
+             tone === "caution" ? "var(--warning)" : "var(--muted-foreground)";
+    }
+
+    function getSliceStart(totalLen, rangeKey) {
+      const n = RANGE_BARS[rangeKey] || totalLen;
+      return Math.max(0, totalLen - n);
+    }
+
+    // =========================================================================
+    // 4. BESPOKE INLINE SVG HELPERS
+    // =========================================================================
+    function buildSparklineSvg(arr, w = 82, h = 24) {
+      const vals = (arr || []).filter((x) => x !== null && x !== undefined);
+      if (vals.length < 2) return "";
+      const minV = Math.min(-1.8, ...vals);
+      const maxV = Math.max(1.8, ...vals);
+      const span = maxV - minV || 1;
+      const pts = vals.map((v, i) => {
+        const x = (i / (vals.length - 1)) * w;
+        const y = h - 2 - ((v - minV) / span) * (h - 4);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(" ");
+      const y0 = h - 2 - ((0 - minV) / span) * (h - 4);
+      const last = vals[vals.length - 1];
+      const col = last >= 1.5 ? cssVar("--warning", "#B45309") :
+                  last <= -1.5 ? cssVar("--error", "#B91C1C") :
+                  last >= 0 ? cssVar("--success", "#15803D") : cssVar("--chart-1", "#1E3A5F");
+      return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block;">
+        <line x1="0" y1="${y0.toFixed(1)}" x2="${w}" y2="${y0.toFixed(1)}" stroke="${cssVar("--border", "#CBD5E1")}" stroke-width="1" stroke-dasharray="2,2" />
+        <polyline fill="none" stroke="${col}" stroke-width="1.6" points="${pts}" />
+      </svg>`;
+    }
+
+    // =========================================================================
+    // 5. RENDER HEADER & TAB 1 (TOP 20 OVERVIEW)
+    // =========================================================================
+    function renderHeader() {
+      const meta = PAYLOAD.meta;
+      const ov = PAYLOAD.overview;
+      document.getElementById("hdr-as-of").textContent = `As of ${meta.as_of_date}`;
+      const badgeEl = document.getElementById("hdr-regime-badge");
+      badgeEl.outerHTML = `<span id="hdr-regime-badge">${regimeBadge(
+        `${ov.regime_label} (Z ${fmtSigned(ov.cap_sent_z, 2)})`,
+        ov.regime_tone
+      )}</span>`;
+      const tBtn = document.getElementById("theme-toggle-btn");
+      tBtn.textContent = currentTheme === "dark" ? "☀ Light" : "☾ Dark";
+      if (hostInjected) tBtn.style.display = "none";
+      document.querySelectorAll("#global-range-bar .seg-btn, #stock-range-bar .seg-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.range === state.range);
+      });
+    }
+
+    function renderOverviewKpis() {
+      const ov = PAYLOAD.overview;
+      const b = ov.breadth;
+      const hb = ov.headline_backtest;
+      const total = Math.max(1, PAYLOAD.stocks.length);
+      const html = `
+        <div class="panel p-4 flex flex-col justify-between gap-2">
+          <div class="text-xs font-semibold" style="color: var(--muted-foreground);">Top-20 Cap-Weighted Sentiment</div>
+          <div class="flex items-baseline gap-2.5">
+            <span class="text-2xl font-bold mono">${fmtSigned(ov.cap_sent_z, 2)}σ</span>
+            <span class="text-sm font-semibold mono" style="color: var(--muted-foreground);">${fmtNum(ov.cap_sent_index, 1)} / 100</span>
+          </div>
+          <div class="text-xs mono" style="color: var(--muted-foreground);">
+            5D Δ: <span style="color:${retColor(ov.cap_delta_5d)}">${fmtSigned(ov.cap_delta_5d, 2)}</span> ·
+            21D Δ: <span style="color:${retColor(ov.cap_delta_21d)}">${fmtSigned(ov.cap_delta_21d, 2)}</span> ·
+            EW: ${fmtSigned(ov.ew_sent_z, 2)}σ
+          </div>
+        </div>
+
+        <div class="panel p-4 flex flex-col justify-between gap-2">
+          <div class="flex items-center justify-between gap-2 text-xs font-semibold whitespace-nowrap" style="color: var(--muted-foreground);">
+            <span>Regime Breadth (20)</span>
+            <span class="mono">${fmtInt(ov.total_msg_vol)} msgs</span>
+          </div>
+          <div class="flex h-3 w-full rounded overflow-hidden" style="background: var(--sidebar);">
+            <div style="width:${(100 * b.extreme_fear / total).toFixed(1)}%;background:var(--error);" title="Extreme Fear: ${b.extreme_fear}"></div>
+            <div style="width:${(100 * b.bearish / total).toFixed(1)}%;background:color-mix(in srgb, var(--error) 55%, var(--warning));" title="Bearish: ${b.bearish}"></div>
+            <div style="width:${(100 * b.neutral / total).toFixed(1)}%;background:var(--border);" title="Neutral: ${b.neutral}"></div>
+            <div style="width:${(100 * b.bullish / total).toFixed(1)}%;background:var(--success);" title="Bullish: ${b.bullish}"></div>
+            <div style="width:${(100 * b.extreme_greed / total).toFixed(1)}%;background:var(--warning);" title="Extreme Greed: ${b.extreme_greed}"></div>
+          </div>
+          <div class="flex flex-wrap gap-x-3 gap-y-1 text-xs mono" style="color: var(--muted-foreground);">
+            <span style="color:var(--error);">EF:${b.extreme_fear}</span>
+            <span>Br:${b.bearish}</span>
+            <span>Nu:${b.neutral}</span>
+            <span style="color:var(--success);">Bu:${b.bullish}</span>
+            <span style="color:var(--warning);">EG:${b.extreme_greed}</span>
+          </div>
+        </div>
+
+        <div class="panel p-4 flex flex-col justify-between gap-2">
+          <div class="text-xs font-semibold" style="color: var(--muted-foreground);">Current Cross-Sectional Extremes</div>
+          <div class="space-y-1.5 text-xs">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold">Most Euphoric:</span>
+              <button type="button" class="ticker-pill" data-jump-ticker="${esc(ov.most_euphoric.ticker)}">
+                ${esc(ov.most_euphoric.ticker)} <span class="mono" style="color:var(--warning);">${fmtSigned(ov.most_euphoric.sent_z_252, 2)}σ</span>
+              </button>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold">Most Fearful:</span>
+              <button type="button" class="ticker-pill" data-jump-ticker="${esc(ov.most_fearful.ticker)}">
+                ${esc(ov.most_fearful.ticker)} <span class="mono" style="color:var(--error);">${fmtSigned(ov.most_fearful.sent_z_252, 2)}σ</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel p-4 flex flex-col justify-between gap-2">
+          <div class="text-xs font-semibold" style="color: var(--muted-foreground);">Headline Backtest (3Y Causal T+1)</div>
+          <div class="text-xs leading-snug">
+            <div><strong class="mono">${hb.r2s_sig_3y}/20</strong> stocks: Price Granger-leads Sentiment</div>
+            <div><strong class="mono">${hb.s2r_sig_3y}/20</strong> stocks: Sentiment Granger-leads Price</div>
+          </div>
+          <div class="text-xs mono" style="color: var(--muted-foreground);">
+            Fear 63D vs SPY: <strong style="color:${retColor(hb.fear_63d_ex_3y)}">${fmtSigned(hb.fear_63d_ex_3y, 2, "%")}</strong> (${fmtNum(hb.fear_63d_hit_3y, 0)}% hit, n=${hb.fear_63d_n_3y})
+          </div>
+        </div>
+      `;
+      const container = document.getElementById("overview-kpis");
+      container.innerHTML = html;
+      container.querySelectorAll("[data-jump-ticker]").forEach((el) => {
+        el.addEventListener("click", () => openStockTab(el.dataset.jumpTicker));
+      });
+    }
+
+    function getFilteredSortedStocks() {
+      const q = state.overviewSearch.trim().toLowerCase();
+      let list = PAYLOAD.stocks.slice();
+      if (q) {
+        list = list.filter((s) =>
+          s.ticker.toLowerCase().includes(q) ||
+          s.name.toLowerCase().includes(q) ||
+          s.sector.toLowerCase().includes(q)
+        );
+      }
+      const col = state.sortCol;
+      const asc = state.sortAsc;
+      list.sort((a, b) => {
+        const va = a[col];
+        const vb = b[col];
+        if (typeof va === "string" || typeof vb === "string") {
+          return asc ? String(va || "").localeCompare(String(vb || "")) : String(vb || "").localeCompare(String(va || ""));
+        }
+        const na = va === null || va === undefined ? -1e12 : Number(va);
+        const nb = vb === null || vb === undefined ? -1e12 : Number(vb);
+        return asc ? na - nb : nb - na;
+      });
+      return list;
+    }
+
+    function renderOverview() {
+      renderOverviewKpis();
+      const list = getFilteredSortedStocks();
+      const isTable = state.overviewView === "table";
+      document.getElementById("overview-table-wrap").classList.toggle("hidden", !isTable);
+      document.getElementById("overview-grid-wrap").classList.toggle("hidden", isTable);
+
+      if (isTable) {
+        const tbody = document.getElementById("screener-tbody");
+        tbody.innerHTML = list.map((s) => {
+          const redditTxt = s.reddit_rank ? `#${s.reddit_rank} (${s.reddit_mentions})` : (s.reddit_mentions > 0 ? `${s.reddit_mentions}` : "—");
+          return `<tr class="clickable" data-ticker="${esc(s.ticker)}">
+            <td class="sticky-col">
+              <div class="flex items-center gap-2">
+                <span class="mono text-xs" style="color:var(--muted-foreground);width:18px;">${s.rank}</span>
+                <div>
+                  <div class="font-bold">${esc(s.ticker)}</div>
+                  <div class="text-xs" style="color:var(--muted-foreground);max-width:130px;overflow:hidden;text-overflow:ellipsis;">${esc(s.name)}</div>
+                </div>
+              </div>
+            </td>
+            <td class="text-xs" style="color:var(--muted-foreground);">${esc(s.sector.replace("Information Technology", "Info Tech").replace("Consumer Discretionary", "Cons. Disc.").replace("Communication Services", "Comm. Svcs").replace("Consumer Staples", "Cons. Staples"))}</td>
+            <td class="num mono">${fmtNum(s.mcap_bn, 0)}</td>
+            <td class="num mono">$${fmtNum(s.close, 2)}</td>
+            <td class="num mono" style="color:${retColor(s.ret_1m_pct)}">${fmtSigned(s.ret_1m_pct, 1, "%")}</td>
+            <td class="num mono font-bold" style="color:${regimeColor(s.regime_tone)}">${fmtSigned(s.sent_z_252, 2)}σ</td>
+            <td class="num mono">${fmtNum(s.sent_index, 1)}</td>
+            <td>${regimeBadge(s.regime_label, s.regime_tone)}</td>
+            <td class="num mono" style="color:${retColor(s.sent_delta_5d)}">${fmtSigned(s.sent_delta_5d, 2)}</td>
+            <td class="num mono">${fmtInt(s.msg_volume)} <span style="color:var(--muted-foreground);">(${fmtSigned(s.vol_z_252, 1)})</span></td>
+            <td class="num mono">${fmtNum(s.participation_ratio, 2)}</td>
+            <td class="num mono">${esc(redditTxt)}</td>
+            <td>${buildSparklineSvg(s.sparkline_z_63d)}</td>
+          </tr>`;
+        }).join("");
+        tbody.querySelectorAll("tr.clickable").forEach((tr) => {
+          tr.addEventListener("click", () => openStockTab(tr.dataset.ticker));
+        });
+      } else {
+        renderOverviewGrid(list);
+      }
+    }
+
+    function renderOverviewGrid(list) {
+      const wrap = document.getElementById("overview-grid-wrap");
+      const dates = PAYLOAD.dates;
+      const start = getSliceStart(dates.length, state.range);
+      const slicedDates = dates.slice(start);
+      const n = slicedDates.length;
+      const W = 280, H = 108, pl = 28, pr = 8, pt = 8, pb = 18;
+      const pw = W - pl - pr, ph = H - pt - pb;
+
+      wrap.innerHTML = list.map((s) => {
+        const ser = PAYLOAD.series[s.ticker];
+        const vals = ser.sent_z_252.slice(start);
+        const yMap = (v) => pt + ((3.2 - Math.max(-3.2, Math.min(3.2, v))) / 6.4) * ph;
+        const xMap = (i) => pl + (i / Math.max(1, n - 1)) * pw;
+        const y15 = yMap(1.5), ym15 = yMap(-1.5), y0 = yMap(0);
+        const pathPts = [];
+        vals.forEach((v, i) => {
+          if (v !== null && v !== undefined) pathPts.push(`${xMap(i).toFixed(1)},${yMap(v).toFixed(1)}`);
+        });
+        const strokeCol = regimeColor(s.regime_tone);
+        const firstDate = slicedDates[0] ? slicedDates[0].slice(2, 7) : "";
+        const lastDate = slicedDates[n - 1] ? slicedDates[n - 1].slice(2, 7) : "";
+        return `<button type="button" class="panel p-3 text-left w-full hover:opacity-95 transition" style="cursor:pointer;" data-ticker="${esc(s.ticker)}">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <div>
+              <span class="font-bold text-sm">${esc(s.ticker)}</span>
+              <span class="text-xs ml-1" style="color:var(--muted-foreground);">$${fmtNum(s.close, 0)}</span>
+            </div>
+            <span class="mono text-xs font-bold" style="color:${strokeCol};">${fmtSigned(s.sent_z_252, 2)}σ</span>
+          </div>
+          <svg viewBox="0 0 ${W} ${H}" class="w-full" style="display:block;height:auto;">
+            <rect x="${pl}" y="${pt}" width="${pw}" height="${Math.max(0, y15 - pt)}" fill="${cssVar("--warning", "#B45309")}" opacity="0.10" />
+            <rect x="${pl}" y="${ym15}" width="${pw}" height="${Math.max(0, pt + ph - ym15)}" fill="${cssVar("--error", "#B91C1C")}" opacity="0.10" />
+            <line x1="${pl}" y1="${y15.toFixed(1)}" x2="${W - pr}" y2="${y15.toFixed(1)}" stroke="${cssVar("--warning", "#B45309")}" stroke-width="0.8" stroke-dasharray="3,2" opacity="0.7"/>
+            <line x1="${pl}" y1="${y0.toFixed(1)}" x2="${W - pr}" y2="${y0.toFixed(1)}" stroke="${cssVar("--border", "#CBD5E1")}" stroke-width="1"/>
+            <line x1="${pl}" y1="${ym15.toFixed(1)}" x2="${W - pr}" y2="${ym15.toFixed(1)}" stroke="${cssVar("--error", "#B91C1C")}" stroke-width="0.8" stroke-dasharray="3,2" opacity="0.7"/>
+            <text x="${pl - 4}" y="${(y15 + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">+1.5</text>
+            <text x="${pl - 4}" y="${(ym15 + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">-1.5</text>
+            <text x="${pl}" y="${H - 3}" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">${esc(firstDate)}</text>
+            <text x="${W - pr}" y="${H - 3}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${esc(lastDate)}</text>
+            <polyline fill="none" stroke="${strokeCol}" stroke-width="1.6" points="${pathPts.join(" ")}" />
+          </svg>
+        </button>`;
+      }).join("");
+      wrap.querySelectorAll("button[data-ticker]").forEach((btn) => {
+        btn.addEventListener("click", () => openStockTab(btn.dataset.ticker));
+      });
+    }
+
+    // =========================================================================
+    // 6. TAB 2: SINGLE-STOCK DEEP-DIVE (3M–3Y)
+    // =========================================================================
+    function openStockTab(ticker) {
+      state.selectedTicker = ticker;
+      switchTab("stock");
+    }
+
+    function renderStockPills() {
+      const strip = document.getElementById("stock-pill-strip");
+      strip.innerHTML = PAYLOAD.stocks.map((s) => {
+        const dotCol = regimeColor(s.regime_tone);
+        const active = s.ticker === state.selectedTicker;
+        return `<button type="button" class="ticker-pill ${active ? "active" : ""}" data-ticker="${esc(s.ticker)}">
+          <span style="width:7px;height:7px;border-radius:50%;background:${active ? "currentColor" : dotCol};display:inline-block;"></span>
+          <span>${esc(s.ticker)}</span>
+          <span class="mono" style="opacity:0.85;">${fmtSigned(s.sent_z_252, 1)}</span>
+        </button>`;
+      }).join("");
+      strip.querySelectorAll(".ticker-pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.selectedTicker = btn.dataset.ticker;
+          renderStockTab();
+        });
+      });
+    }
+
+    function renderStockTab() {
+      renderStockPills();
+      const s = PAYLOAD.stocks.find((x) => x.ticker === state.selectedTicker) || PAYLOAD.stocks[0];
+      const ser = PAYLOAD.series[s.ticker];
+      const live = PAYLOAD.live[s.ticker] || {};
+
+      // Hero info
+      document.getElementById("stock-hero-info").innerHTML = `
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h2 class="text-xl font-bold">${esc(s.ticker)}</h2>
+          <span class="text-sm font-medium" style="color:var(--muted-foreground);">${esc(s.name)} · ${esc(s.sector)}</span>
+          ${regimeBadge(s.regime_label, s.regime_tone)}
+        </div>
+        <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mt-1 text-xs mono">
+          <span class="text-base font-bold">$${fmtNum(s.close, 2)}</span>
+          <span>1D: <strong style="color:${retColor(s.ret_1d_pct)}">${fmtSigned(s.ret_1d_pct, 2, "%")}</strong></span>
+          <span>1M: <strong style="color:${retColor(s.ret_1m_pct)}">${fmtSigned(s.ret_1m_pct, 2, "%")}</strong></span>
+          <span>3M: <strong style="color:${retColor(s.ret_3m_pct)}">${fmtSigned(s.ret_3m_pct, 2, "%")}</strong></span>
+          <span>1Y: <strong style="color:${retColor(s.ret_1y_pct)}">${fmtSigned(s.ret_1y_pct, 1, "%")}</strong></span>
+          <span style="color:var(--muted-foreground);">Mkt Cap: $${fmtNum(s.mcap_bn, 1)}B</span>
+          <span style="color:var(--muted-foreground);">Sent Z: <strong style="color:${regimeColor(s.regime_tone)}">${fmtSigned(s.sent_z_252, 2)}σ</strong> (${fmtNum(s.sent_index, 1)}/100)</span>
+        </div>
+      `;
+
+      // Sync metric & toggle buttons
+      document.querySelectorAll("#stock-metric-bar .seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.metric === state.metric);
+      });
+      const pBtn = document.getElementById("toggle-price-btn");
+      pBtn.textContent = `Price Overlay: ${state.showPrice ? "ON" : "OFF"}`;
+      pBtn.style.borderColor = state.showPrice ? "var(--primary)" : "var(--border)";
+      pBtn.style.color = state.showPrice ? "var(--primary)" : "var(--muted-foreground)";
+      const mBtn = document.getElementById("toggle-markers-btn");
+      mBtn.textContent = `Extremes: ${state.showMarkers ? "ON" : "OFF"}`;
+      mBtn.style.borderColor = state.showMarkers ? "var(--primary)" : "var(--border)";
+      mBtn.style.color = state.showMarkers ? "var(--primary)" : "var(--muted-foreground)";
+
+      renderStockDualChart(s, ser);
+      renderStockInsights(s, live);
+    }
+
+    function renderStockDualChart(s, ser) {
+      const dates = PAYLOAD.dates;
+      const start = getSliceStart(dates.length, state.range);
+      const sd = dates.slice(start);
+      const n = sd.length;
+      const metricArr = ser[state.metric].slice(start);
+      const zArr = ser.sent_z_252.slice(start);
+      const priceArr = ser.close.slice(start);
+      const rawArr = ser.raw_sent.slice(start);
+      const idxArr = ser.sent_index.slice(start);
+      const volArr = ser.msg_vol.slice(start);
+      const partArr = ser.part_ratio.slice(start);
+
+      const W = 980, H1 = 300, H2 = 115;
+      const pl = 52, pr = 64, pt = 18, pb = 24;
+      const pw = W - pl - pr, ph1 = H1 - pt - pb, ph2 = H2 - 12 - 22;
+
+      const validM = metricArr.filter((x) => x !== null && x !== undefined);
+      let yMin, yMax, ticks, unitSuffix = "";
+      if (state.metric === "sent_z_252") {
+        yMin = Math.min(-2.5, Math.floor(Math.min(...validM) * 2) / 2 - 0.3);
+        yMax = Math.max(2.5, Math.ceil(Math.max(...validM) * 2) / 2 + 0.3);
+        ticks = [-3, -2, -1.5, 0, 1.5, 2, 3].filter((t) => t >= yMin && t <= yMax);
+        unitSuffix = "σ";
+      } else if (state.metric === "sent_index") {
+        yMin = 0; yMax = 100; ticks = [0, 12, 27, 50, 73, 88, 100];
+      } else {
+        yMin = Math.min(-1.0, Math.min(...validM) - 0.1);
+        yMax = Math.max(1.0, Math.max(...validM) + 0.1);
+        ticks = [-1.0, -0.5, 0, 0.5, 1.0].filter((t) => t >= yMin && t <= yMax);
+      }
+      const xMap = (i) => pl + (i / Math.max(1, n - 1)) * pw;
+      const yMap = (v) => pt + ((yMax - v) / (yMax - yMin || 1)) * ph1;
+
+      const validP = priceArr.filter((x) => x !== null && x !== undefined);
+      const pMin = Math.min(...validP) * 0.96;
+      const pMax = Math.max(...validP) * 1.04;
+      const ypMap = (v) => pt + ((pMax - v) / (pMax - pMin || 1)) * ph1;
+
+      // Extreme shading (using active metric's equivalent thresholds)
+      let shades = "";
+      if (state.metric === "sent_z_252") {
+        const yHi = yMap(1.5), yLo = yMap(-1.5);
+        shades = `
+          <rect x="${pl}" y="${pt}" width="${pw}" height="${Math.max(0, yHi - pt)}" fill="${cssVar("--warning", "#B45309")}" opacity="0.10"/>
+          <rect x="${pl}" y="${yLo}" width="${pw}" height="${Math.max(0, pt + ph1 - yLo)}" fill="${cssVar("--error", "#B91C1C")}" opacity="0.10"/>
+        `;
+      } else if (state.metric === "sent_index") {
+        const yHi = yMap(88), yLo = yMap(12);
+        shades = `
+          <rect x="${pl}" y="${pt}" width="${pw}" height="${Math.max(0, yHi - pt)}" fill="${cssVar("--warning", "#B45309")}" opacity="0.10"/>
+          <rect x="${pl}" y="${yLo}" width="${pw}" height="${Math.max(0, pt + ph1 - yLo)}" fill="${cssVar("--error", "#B91C1C")}" opacity="0.10"/>
+        `;
+      }
+
+      // Grid & Left Y ticks
+      const gridSvg = ticks.map((tk) => {
+        const y = yMap(tk);
+        const isZero = (state.metric === "sent_index" && tk === 50) || (state.metric !== "sent_index" && tk === 0);
+        const isBand = (state.metric === "sent_z_252" && Math.abs(tk) === 1.5) || (state.metric === "sent_index" && (tk === 12 || tk === 88));
+        const col = isBand ? (tk > 50 || tk > 0 ? cssVar("--warning", "#B45309") : cssVar("--error", "#B91C1C")) : cssVar("--card-border", "#DCE3EC");
+        return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${W - pr}" y2="${y.toFixed(1)}" stroke="${col}" stroke-width="${isZero ? 1.4 : 1}" stroke-dasharray="${isZero ? "" : "4,3"}" opacity="${isZero ? 0.9 : 0.7}"/>
+                <text x="${pl - 6}" y="${(y + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${tk}${unitSuffix}</text>`;
+      }).join("");
+
+      // Right Y ticks (Price)
+      let priceAxisSvg = "";
+      let priceLineSvg = "";
+      if (state.showPrice && validP.length > 1) {
+        const pTicks = 5;
+        for (let k = 0; k < pTicks; k++) {
+          const pv = pMin + (k / (pTicks - 1)) * (pMax - pMin);
+          const y = ypMap(pv);
+          priceAxisSvg += `<text x="${W - pr + 6}" y="${(y + 4).toFixed(1)}" font-size="12" fill="${cssVar("--chart-2", "#0284C7")}">$${pv.toFixed(0)}</text>`;
+        }
+        const pPts = [];
+        priceArr.forEach((v, i) => {
+          if (v !== null && v !== undefined) pPts.push(`${xMap(i).toFixed(1)},${ypMap(v).toFixed(1)}`);
+        });
+        priceLineSvg = `<polyline fill="none" stroke="${cssVar("--chart-2", "#0284C7")}" stroke-width="1.6" stroke-dasharray="5,3" points="${pPts.join(" ")}" />`;
+      }
+
+      // Sentiment line
+      const mPts = [];
+      metricArr.forEach((v, i) => {
+        if (v !== null && v !== undefined) mPts.push(`${xMap(i).toFixed(1)},${yMap(v).toFixed(1)}`);
+      });
+      const sentLineSvg = `<polyline fill="none" stroke="${cssVar("--chart-1", "#1E3A5F")}" stroke-width="2.2" points="${mPts.join(" ")}" />`;
+
+      // Extreme de-overlapped markers (10D cooldown)
+      let markersSvg = "";
+      if (state.showMarkers) {
+        let lastFear = -99, lastGreed = -99;
+        for (let i = 0; i < n; i++) {
+          const z = zArr[i];
+          const mv = metricArr[i];
+          if (z === null || mv === null) continue;
+          const x = xMap(i), y = yMap(mv);
+          if (z <= -1.5 && i - lastFear >= 10) {
+            markersSvg += `<polygon points="${x},${y + 3} ${x - 5},${y + 11} ${x + 5},${y + 11}" fill="${cssVar("--success", "#15803D")}" />`;
+            lastFear = i;
+          } else if (z >= 1.5 && i - lastGreed >= 10) {
+            markersSvg += `<polygon points="${x},${y - 3} ${x - 5},${y - 11} ${x + 5},${y - 11}" fill="${cssVar("--warning", "#B45309")}" />`;
+            lastGreed = i;
+          }
+        }
+      }
+
+      // X axis labels
+      const xTickCount = Math.min(7, n);
+      let xTicksSvg = "";
+      for (let k = 0; k < xTickCount; k++) {
+        const idx = Math.round((k / Math.max(1, xTickCount - 1)) * (n - 1));
+        const x = xMap(idx);
+        xTicksSvg += `<text x="${x.toFixed(1)}" y="${H1 - 5}" font-size="12" text-anchor="${k === 0 ? "start" : k === xTickCount - 1 ? "end" : "middle"}" fill="${cssVar("--muted-foreground", "#475569")}">${esc(sd[idx].slice(0, 7))}</text>`;
+      }
+
+      document.getElementById("stock-main-chart").innerHTML = `
+        <svg id="stock-main-svg" viewBox="0 0 ${W} ${H1}" class="w-full" style="display:block;height:auto;">
+          ${shades}
+          ${gridSvg}
+          ${priceAxisSvg}
+          ${priceLineSvg}
+          ${sentLineSvg}
+          ${markersSvg}
+          ${xTicksSvg}
+          <line id="main-crosshair" x1="0" y1="${pt}" x2="0" y2="${pt + ph1}" stroke="${cssVar("--muted-foreground", "#475569")}" stroke-width="1" stroke-dasharray="3,3" visibility="hidden" />
+          <circle id="main-hover-dot" cx="0" cy="0" r="4.5" fill="${cssVar("--chart-1", "#1E3A5F")}" stroke="${cssVar("--card", "#FFFFFF")}" stroke-width="1.5" visibility="hidden" />
+          <rect id="main-hover-zone" x="${pl}" y="${pt}" width="${pw}" height="${ph1}" fill="transparent" style="cursor:crosshair;" />
+        </svg>
+      `;
+
+      // Bottom Volume + Participation Ratio panel
+      const maxVol = Math.max(10, ...volArr.map((x) => x || 0));
+      const barW = Math.max(1.2, (pw / Math.max(1, n)) * 0.72);
+      let barsSvg = "";
+      for (let i = 0; i < n; i++) {
+        const v = volArr[i] || 0;
+        const bh = (v / maxVol) * ph2;
+        const x = xMap(i) - barW / 2;
+        const y = 12 + ph2 - bh;
+        const col = (rawArr[i] || 0) >= 0 ? cssVar("--success", "#15803D") : cssVar("--error", "#B91C1C");
+        barsSvg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" opacity="0.48" />`;
+      }
+      const pRatioPts = [];
+      partArr.forEach((p, i) => {
+        if (p !== null && p !== undefined) {
+          const y = 12 + (1 - Math.max(0, Math.min(1, p))) * ph2;
+          pRatioPts.push(`${xMap(i).toFixed(1)},${y.toFixed(1)}`);
+        }
+      });
+      document.getElementById("stock-vol-chart").innerHTML = `
+        <svg id="stock-vol-svg" viewBox="0 0 ${W} ${H2}" class="w-full" style="display:block;height:auto;">
+          <line x1="${pl}" y1="12" x2="${W - pr}" y2="12" stroke="${cssVar("--card-border", "#DCE3EC")}" stroke-width="1"/>
+          <line x1="${pl}" y1="${12 + ph2}" x2="${W - pr}" y2="${12 + ph2}" stroke="${cssVar("--card-border", "#DCE3EC")}" stroke-width="1"/>
+          <text x="${pl - 6}" y="22" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${maxVol >= 1000 ? (maxVol / 1000).toFixed(0) + "k" : maxVol}</text>
+          <text x="${pl - 6}" y="${12 + ph2}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">0</text>
+          <text x="${W - pr + 6}" y="22" font-size="12" fill="${cssVar("--chart-3", "#D97706")}">100%</text>
+          <text x="${W - pr + 6}" y="${12 + ph2}" font-size="12" fill="${cssVar("--chart-3", "#D97706")}">0%</text>
+          ${barsSvg}
+          <polyline fill="none" stroke="${cssVar("--chart-3", "#D97706")}" stroke-width="1.6" points="${pRatioPts.join(" ")}" />
+          <line id="vol-crosshair" x1="0" y1="12" x2="0" y2="${12 + ph2}" stroke="${cssVar("--muted-foreground", "#475569")}" stroke-width="1" stroke-dasharray="3,3" visibility="hidden" />
+          <text x="${pl}" y="${H2 - 4}" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">Daily Stocktwits Message Volume (bars) &amp; Participation Ratio (amber line)</text>
+        </svg>
+      `;
+
+      // Interactive hover tooltip
+      const zone = document.getElementById("main-hover-zone");
+      const svgEl = document.getElementById("stock-main-svg");
+      const tip = document.getElementById("stock-chart-tooltip");
+      const ch1 = document.getElementById("main-crosshair");
+      const ch2 = document.getElementById("vol-crosshair");
+      const dot = document.getElementById("main-hover-dot");
+      const wrap = document.getElementById("stock-chart-wrap");
+
+      zone.addEventListener("mousemove", (evt) => {
+        const rect = svgEl.getBoundingClientRect();
+        const svgX = ((evt.clientX - rect.left) / rect.width) * W;
+        const frac = Math.max(0, Math.min(1, (svgX - pl) / pw));
+        const idx = Math.round(frac * (n - 1));
+        const cx = xMap(idx);
+        const mv = metricArr[idx];
+        ch1.setAttribute("x1", cx); ch1.setAttribute("x2", cx); ch1.setAttribute("visibility", "visible");
+        ch2.setAttribute("x1", cx); ch2.setAttribute("x2", cx); ch2.setAttribute("visibility", "visible");
+        if (mv !== null && mv !== undefined) {
+          dot.setAttribute("cx", cx); dot.setAttribute("cy", yMap(mv)); dot.setAttribute("visibility", "visible");
+        }
+        const zVal = zArr[idx];
+        tip.innerHTML = `
+          <div class="font-bold mono mb-1" style="border-bottom:1px solid var(--card-border);padding-bottom:3px;">${esc(sd[idx])} · ${esc(s.ticker)}</div>
+          <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Price:</span><span class="mono font-semibold">$${fmtNum(priceArr[idx], 2)}</span></div>
+          <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Sent Z (252D):</span><span class="mono font-bold">${fmtSigned(zVal, 2)}σ</span></div>
+          <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">0–100 Index:</span><span class="mono">${fmtNum(idxArr[idx], 1)}</span></div>
+          <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Raw Sent:</span><span class="mono">${fmtSigned(rawArr[idx], 3)}</span></div>
+          <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Msg Vol:</span><span class="mono">${fmtInt(volArr[idx])}</span></div>
+          <div class="flex justify-between gap-3"><span style="color:var(--muted-foreground);">Part. Ratio:</span><span class="mono">${fmtNum((partArr[idx] || 0) * 100, 1, "", "%")}</span></div>
+        `;
+        tip.style.display = "block";
+        const wrapRect = wrap.getBoundingClientRect();
+        let leftPx = evt.clientX - wrapRect.left + 14;
+        if (leftPx + 210 > wrapRect.width) leftPx = evt.clientX - wrapRect.left - 215;
+        tip.style.left = Math.max(8, leftPx) + "px";
+        tip.style.top = "12px";
+      });
+      zone.addEventListener("mouseleave", () => {
+        tip.style.display = "none";
+        ch1.setAttribute("visibility", "hidden");
+        ch2.setAttribute("visibility", "hidden");
+        dot.setAttribute("visibility", "hidden");
+      });
+    }
+
+    function renderStockInsights(s, live) {
+      // Col 1: 61D Bullish/Bearish + Footprint
+      const s61 = live.sentiment_61d || [];
+      const latest61 = s61.length ? s61[s61.length - 1] : null;
+      const bullPct = latest61 ? latest61.bullish_pct : 50;
+      const bearPct = latest61 ? latest61.bearish_pct : 50;
+      const avgBull = s61.length ? s61.reduce((a, b) => a + b.bullish_pct, 0) / s61.length : 50;
+      const red = live.reddit || {};
+
+      // Small 61D diverging area bar SVG
+      let bar61 = "";
+      if (s61.length > 1) {
+        const bw = 260 / s61.length;
+        bar61 = `<svg viewBox="0 0 260 64" class="w-full" style="display:block;height:auto;">` +
+          s61.map((d, i) => {
+            const x = i * bw;
+            const bh = (d.bullish_pct / 100) * 40;
+            return `<rect x="${x.toFixed(1)}" y="${(42 - bh).toFixed(1)}" width="${Math.max(1, bw - 0.6).toFixed(1)}" height="${bh.toFixed(1)}" fill="${cssVar("--success", "#15803D")}" opacity="0.72"/>
+                    <rect x="${x.toFixed(1)}" y="2" width="${Math.max(1, bw - 0.6).toFixed(1)}" height="${Math.max(0, 40 - bh).toFixed(1)}" fill="${cssVar("--error", "#B91C1C")}" opacity="0.45"/>`;
+          }).join("") +
+          `<text x="0" y="60" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">${esc(s61[0].date.slice(5))}</text>
+           <text x="260" y="60" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${esc(s61[s61.length - 1].date.slice(5))}</text></svg>`;
+      }
+
+      document.getElementById("stock-bullbear-card").innerHTML = `
+        <h3 class="text-sm font-bold">61D Bullish / Bearish &amp; Social Footprint</h3>
+        <div class="space-y-1.5 text-xs">
+          <div class="flex justify-between mono">
+            <span style="color:var(--success);font-weight:700;">Bullish ${fmtNum(bullPct, 1)}%</span>
+            <span style="color:var(--muted-foreground);">61D Avg: ${fmtNum(avgBull, 1)}%</span>
+            <span style="color:var(--error);font-weight:700;">Bearish ${fmtNum(bearPct, 1)}%</span>
+          </div>
+          <div class="flex h-3 rounded overflow-hidden">
+            <div style="width:${bullPct}%;background:var(--success);"></div>
+            <div style="width:${bearPct}%;background:var(--error);"></div>
+          </div>
+        </div>
+        ${bar61}
+        <div class="grid grid-cols-2 gap-2 pt-2 border-t text-xs" style="border-color:var(--card-border);">
+          <div><div style="color:var(--muted-foreground);">Stocktwits Watchers</div><div class="font-bold mono">${fmtInt(live.watchlist_count)}</div></div>
+          <div><div style="color:var(--muted-foreground);">24H Msg Volume</div><div class="font-bold mono">${fmtInt(s.msg_volume)} (${fmtSigned(s.vol_z_252, 1)}σ)</div></div>
+          <div><div style="color:var(--muted-foreground);">Reddit Rank (ApeWisdom)</div><div class="font-bold mono">${red.rank ? "#" + red.rank : "Unranked"}</div></div>
+          <div><div style="color:var(--muted-foreground);">Reddit Mentions (24H)</div><div class="font-bold mono">${fmtInt(red.mentions || 0)} ${red.velocity_24h_pct !== null && red.velocity_24h_pct !== undefined ? `(${fmtSigned(red.velocity_24h_pct, 0)}%)` : ""}</div></div>
+        </div>
+      `;
+
+      // Col 2: Stock Lead-Lag & Contrarian Mini-Scorecard (3Y)
+      const gRow = PAYLOAD.backtests["3y"].lead_lag.granger_table.find((r) => r.ticker === s.ticker) || {};
+      const cRow = PAYLOAD.backtests["3y"].extremes.per_stock.find((r) => r.ticker === s.ticker) || {};
+      document.getElementById("stock-quant-card").innerHTML = `
+        <h3 class="text-sm font-bold">Quant Scorecard (3Y Causal)</h3>
+        <div class="space-y-2 text-xs">
+          <div class="flex justify-between items-center"><span style="color:var(--muted-foreground);">Granger Verdict:</span>${regimeBadge(gRow.verdict || "—", gRow.r2s_sig ? "caution" : gRow.s2r_sig ? "bullish" : "neutral")}</div>
+          <div class="grid grid-cols-2 gap-2 mono">
+            <div class="p-2 rounded" style="background:var(--sidebar);">
+              <div style="color:var(--muted-foreground);">Ret → Sent</div>
+              <div class="font-bold">F=${fmtNum(gRow.r2s_f, 2)} (p=${fmtP(gRow.r2s_p)})</div>
+            </div>
+            <div class="p-2 rounded" style="background:var(--sidebar);">
+              <div style="color:var(--muted-foreground);">Sent → Ret</div>
+              <div class="font-bold">F=${fmtNum(gRow.s2r_f, 2)} (p=${fmtP(gRow.s2r_p)})</div>
+            </div>
+          </div>
+          <div class="pt-2 border-t space-y-1 mono" style="border-color:var(--card-border);">
+            <div class="flex justify-between"><span style="color:var(--muted-foreground);">Same-Day r(0):</span><span>${fmtSigned(gRow.corr_same_day, 3)}</span></div>
+            <div class="flex justify-between"><span style="color:var(--muted-foreground);">Fear 21D Excess (n=${cRow.n_fear_events || 0}):</span><strong style="color:${retColor(cRow.fear_21d_ex)}">${fmtSigned(cRow.fear_21d_ex, 2, "%")}</strong></div>
+            <div class="flex justify-between"><span style="color:var(--muted-foreground);">Fear 63D Excess:</span><strong style="color:${retColor(cRow.fear_63d_ex)}">${fmtSigned(cRow.fear_63d_ex, 2, "%")}</strong></div>
+            <div class="flex justify-between"><span style="color:var(--muted-foreground);">Greed 21D Excess (n=${cRow.n_greed_events || 0}):</span><strong style="color:${retColor(cRow.greed_21d_ex)}">${fmtSigned(cRow.greed_21d_ex, 2, "%")}</strong></div>
+            <div class="flex justify-between"><span style="color:var(--muted-foreground);">Overlay vs B&amp;H Sharpe:</span><span><strong>${fmtNum(cRow.overlay_sharpe, 2)}</strong> vs ${fmtNum(cRow.bh_sharpe, 2)}</span></div>
+          </div>
+        </div>
+      `;
+
+      // Col 3: Live Stocktwits Stream (strictly escaped!)
+      const msgs = live.messages || [];
+      const streamHtml = msgs.length
+        ? msgs.slice(0, 5).map((m) => {
+            const tone = m.sentiment === "Bullish" ? "bullish" : m.sentiment === "Bearish" ? "bearish" : "neutral";
+            const ts = m.created_at ? m.created_at.slice(5, 16).replace("T", " ") : "";
+            return `<div class="p-2 rounded text-xs space-y-1" style="background:var(--sidebar);border:1px solid var(--card-border);">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold">@${esc(m.username)}</span>
+                <div class="flex items-center gap-1.5">
+                  <span class="mono" style="color:var(--muted-foreground);">${esc(ts)}</span>
+                  ${regimeBadge(m.sentiment, tone)}
+                </div>
+              </div>
+              <div style="word-break:break-word;color:var(--foreground);">${esc(m.body)}</div>
+            </div>`;
+          }).join("")
+        : `<div class="text-xs" style="color:var(--muted-foreground);">No live stream messages cached.</div>`;
+
+      document.getElementById("stock-stream-card").innerHTML = `
+        <h3 class="text-sm font-bold">Live Stocktwits Stream</h3>
+        <div class="space-y-2">${streamHtml}</div>
+      `;
+    }
+
+    // =========================================================================
+    // 7. TAB 3: LEAD-LAG & GRANGER CAUSALITY
+    // =========================================================================
+    function populateLeadLagSelect() {
+      const sel = document.getElementById("ll-overlay-select");
+      const current = state.llOverlayTicker;
+      sel.innerHTML = `<option value="">Overlay: None (Top-20 Mean Only)</option>` +
+        PAYLOAD.stocks.map((s) => `<option value="${esc(s.ticker)}" ${s.ticker === current ? "selected" : ""}>Overlay: ${esc(s.ticker)} (${esc(s.name)})</option>`).join("");
+    }
+
+    function renderLeadLagTab() {
+      populateLeadLagSelect();
+      document.querySelectorAll("#ll-window-bar .seg-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.win === state.llWindow);
+      });
+      const bt = PAYLOAD.backtests[state.llWindow];
+      const ll = bt.lead_lag;
+      const gs = ll.granger_summary;
+      const mp = ll.multiday_pooled;
+
+      document.getElementById("ll-synthesis-box").innerHTML = `
+        <div class="flex flex-wrap gap-x-6 gap-y-1.5">
+          <span><strong>Key Finding (${esc(bt.window_label)}):</strong></span>
+          <span>Price Granger-leads Sentiment (Ret→Sent): <strong class="mono" style="color:var(--warning);">${gs.n_total_r2s_sig}/20</strong> stocks (p &lt; 0.05)</span>
+          <span>Sentiment Granger-leads Price (Sent→Ret): <strong class="mono" style="color:var(--primary);">${gs.n_total_s2r_sig}/20</strong> stocks (p &lt; 0.05)</span>
+          <span>Avg corr vs Past 21D: <strong class="mono">${fmtSigned(mp.past_21d, 3)}</strong></span>
+          <span>Avg corr vs Fwd 21D: <strong class="mono">${fmtSigned(mp.fwd_21d, 3)}</strong></span>
+          <span>Same-Day r(0): <strong class="mono">${fmtSigned(mp.same_day, 3)}</strong></span>
+        </div>
+      `;
+
+      document.getElementById("ll-ci-label").textContent =
+        `Single-stock 95% CI: ±${ll.ci_95_single.toFixed(3)} · Pooled 95% CI: ±${ll.ci_95_pooled.toFixed(3)}`;
+      document.getElementById("ll-summary-counts").textContent =
+        `Price Leads: ${gs.n_price_leads_sent} · Bidir: ${gs.n_bidirectional} · Sent Leads (Mom): ${gs.n_sent_leads_price_mom} · Sent Leads (Con): ${gs.n_sent_leads_price_con} · None: ${gs.n_no_stat_lead_lag}`;
+
+      renderLeadLagChart(ll);
+
+      // Sort Granger Table
+      const rows = ll.granger_table.slice();
+      rows.sort((a, b) => {
+        const va = a[state.gSortCol], vb = b[state.gSortCol];
+        if (typeof va === "string" || typeof vb === "string") {
+          return state.gSortAsc ? String(va).localeCompare(String(vb)) : String(vb).localeCompare(String(va));
+        }
+        return state.gSortAsc ? (Number(va || 0) - Number(vb || 0)) : (Number(vb || 0) - Number(va || 0));
+      });
+      const tbody = document.getElementById("granger-tbody");
+      tbody.innerHTML = rows.map((r) => {
+        const vTone = r.verdict === "Price Leads Sentiment" ? "caution" :
+                      r.verdict.startsWith("Sentiment Leads") ? "bullish" :
+                      r.verdict === "Bidirectional" ? "primary" : "neutral";
+        const vBadge = vTone === "primary"
+          ? `<span class="badge badge-primary">⇄ ${esc(r.verdict)}</span>`
+          : regimeBadge(r.verdict, vTone);
+        return `<tr class="clickable" data-ticker="${esc(r.ticker)}">
+          <td class="sticky-col font-bold">${esc(r.ticker)}</td>
+          <td class="num mono" style="color:${retColor(r.corr_past_21d)}">${fmtSigned(r.corr_past_21d, 3)}</td>
+          <td class="num mono" style="color:${retColor(r.corr_past_5d)}">${fmtSigned(r.corr_past_5d, 3)}</td>
+          <td class="num mono font-bold">${fmtSigned(r.corr_same_day, 3)}</td>
+          <td class="num mono" style="color:${retColor(r.corr_fwd_5d)}">${fmtSigned(r.corr_fwd_5d, 3)}</td>
+          <td class="num mono" style="color:${retColor(r.corr_fwd_21d)}">${fmtSigned(r.corr_fwd_21d, 3)}</td>
+          <td class="num mono" style="color:${retColor(r.corr_fwd_63d)}">${fmtSigned(r.corr_fwd_63d, 3)}</td>
+          <td class="num mono">${fmtNum(r.s2r_f, 2)}</td>
+          <td class="num mono ${r.s2r_sig ? "font-bold" : ""}" style="color:${r.s2r_sig ? "var(--success)" : "var(--muted-foreground)"}">${fmtP(r.s2r_p)}</td>
+          <td class="num mono" style="color:${retColor(r.s2r_coef_sum)}">${fmtSigned(r.s2r_coef_sum, 4)}</td>
+          <td class="num mono">${fmtNum(r.r2s_f, 2)}</td>
+          <td class="num mono ${r.r2s_sig ? "font-bold" : ""}" style="color:${r.r2s_sig ? "var(--warning)" : "var(--muted-foreground)"}">${fmtP(r.r2s_p)}</td>
+          <td>${vBadge}</td>
+        </tr>`;
+      }).join("");
+      tbody.querySelectorAll("tr.clickable").forEach((tr) => {
+        tr.addEventListener("click", () => openStockTab(tr.dataset.ticker));
+      });
+    }
+
+    function renderLeadLagChart(ll) {
+      const lags = ll.lags;
+      const means = ll.pooled_mean;
+      const overlay = state.llOverlayTicker ? ll.by_ticker[state.llOverlayTicker] : null;
+      const allVals = means.concat(overlay ? overlay.filter((v) => v !== null) : []).concat([ll.ci_95_single, -ll.ci_95_single]);
+      const maxAbs = Math.max(0.12, ...allVals.map((v) => Math.abs(v || 0))) * 1.15;
+
+      const W = 940, H = 260, pl = 52, pr = 24, pt = 22, pb = 38;
+      const pw = W - pl - pr, ph = H - pt - pb;
+      const yMap = (v) => pt + ((maxAbs - v) / (2 * maxAbs)) * ph;
+      const slot = pw / lags.length;
+      const barW = Math.min(44, slot * 0.62);
+      const y0 = yMap(0);
+
+      let bars = "";
+      lags.forEach((L, i) => {
+        const cx = pl + (i + 0.5) * slot;
+        const v = means[i] || 0;
+        const yv = yMap(v);
+        const top = Math.min(y0, yv);
+        const bh = Math.max(1.5, Math.abs(yv - y0));
+        const col = L < 0 ? cssVar("--warning", "#B45309") : L === 0 ? cssVar("--chart-1", "#1E3A5F") : cssVar("--chart-4", "#0D9488");
+        bars += `<rect x="${(cx - barW / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" fill="${col}" rx="2" opacity="0.88" />
+                 <text x="${cx.toFixed(1)}" y="${(v >= 0 ? top - 5 : top + bh + 13).toFixed(1)}" font-size="12" text-anchor="middle" fill="${cssVar("--foreground", "#0F172A")}">${v >= 0 ? "+" : ""}${v.toFixed(3)}</text>
+                 <text x="${cx.toFixed(1)}" y="${H - 12}" font-size="12" text-anchor="middle" fill="${cssVar("--muted-foreground", "#475569")}">${L > 0 ? "+" : ""}${L}d</text>`;
+      });
+
+      let ovSvg = "";
+      if (overlay) {
+        const pts = [];
+        overlay.forEach((v, i) => {
+          if (v !== null) pts.push(`${(pl + (i + 0.5) * slot).toFixed(1)},${yMap(v).toFixed(1)}`);
+        });
+        ovSvg = `<polyline fill="none" stroke="${cssVar("--chart-6", "#BE123C")}" stroke-width="2.2" points="${pts.join(" ")}" />` +
+          overlay.map((v, i) => v === null ? "" : `<circle cx="${(pl + (i + 0.5) * slot).toFixed(1)}" cy="${yMap(v).toFixed(1)}" r="3.5" fill="${cssVar("--chart-6", "#BE123C")}" />`).join("");
+      }
+
+      const yCiHi = yMap(ll.ci_95_single), yCiLo = yMap(-ll.ci_95_single);
+      document.getElementById("ll-chart").innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[540px]" style="display:block;height:auto;">
+          <line x1="${pl}" y1="${yCiHi.toFixed(1)}" x2="${W - pr}" y2="${yCiHi.toFixed(1)}" stroke="${cssVar("--error", "#B91C1C")}" stroke-width="1" stroke-dasharray="4,4" opacity="0.6"/>
+          <line x1="${pl}" y1="${yCiLo.toFixed(1)}" x2="${W - pr}" y2="${yCiLo.toFixed(1)}" stroke="${cssVar("--error", "#B91C1C")}" stroke-width="1" stroke-dasharray="4,4" opacity="0.6"/>
+          <line x1="${pl}" y1="${y0.toFixed(1)}" x2="${W - pr}" y2="${y0.toFixed(1)}" stroke="${cssVar("--border", "#C2CDD9")}" stroke-width="1.4"/>
+          <text x="${pl - 6}" y="${(yCiHi + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="${cssVar("--error", "#B91C1C")}">+CI</text>
+          <text x="${pl - 6}" y="${(y0 + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">0.00</text>
+          <text x="${pl - 6}" y="${(yCiLo + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="${cssVar("--error", "#B91C1C")}">-CI</text>
+          ${bars}
+          ${ovSvg}
+        </svg>
+      `;
+    }
+
+    // =========================================================================
+    // 8. TAB 4: CONTRARIAN EXTREMES, STRATEGY BACKTEST & AUDIT
+    // =========================================================================
+    function renderBacktestTab() {
+      document.querySelectorAll("#bt-window-bar .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.win === state.btWindow));
+      document.querySelectorAll("#bt-excess-bar .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.btMode));
+      document.querySelectorAll("#bt-event-bar .seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.ev === state.btEv));
+
+      const bt = PAYLOAD.backtests[state.btWindow];
+      const bucketKey = `${state.btMode}_${state.btEv}_t1`;
+      const bMap = bt.extremes.buckets[bucketKey];
+      const t2Map = bt.extremes.buckets["excess_events_t2"];
+
+      document.getElementById("bt-extremes-title").textContent =
+        `Forward ${state.btMode === "excess" ? "Excess Returns vs. SPY" : "Raw Returns"} (${state.btEv === "events" ? "De-Overlapped 10D Cooldown Events" : "All Signal Days"} · ${bt.window_label})`;
+      document.getElementById("bt-split-date").textContent = bt.split_date_is_oos;
+
+      const orderKeys = ["extreme_fear", "fear_zone", "cap_vol", "neutral", "greed_zone", "extreme_greed", "euph_vol"];
+      renderExtremesBarChart(bMap, orderKeys);
+
+      document.getElementById("bt-extremes-tbody").innerHTML = orderKeys.map((k) => {
+        const b = bMap[k];
+        const h5 = b.horizons["5"], h10 = b.horizons["10"], h21 = b.horizons["21"], h63 = b.horizons["63"];
+        const t2 = t2Map[k].horizons["21"];
+        return `<tr>
+          <td class="sticky-col font-semibold">${esc(b.label)}</td>
+          <td class="num mono" style="color:${retColor(h5.mean)}">${fmtSigned(h5.mean, 2, "%")} <span style="color:var(--muted-foreground);">(${h5.n})</span></td>
+          <td class="num mono">${fmtNum(h5.hit_rate, 1, "", "%")}</td>
+          <td class="num mono" style="color:${retColor(h10.mean)}">${fmtSigned(h10.mean, 2, "%")} <span style="color:var(--muted-foreground);">(${h10.n})</span></td>
+          <td class="num mono font-bold" style="color:${retColor(h21.mean)}">${fmtSigned(h21.mean, 2, "%")} <span style="color:var(--muted-foreground);font-weight:400;">(${h21.n})</span></td>
+          <td class="num mono">${fmtNum(h21.hit_rate, 1, "", "%")} / <span style="color:${h21.p_value !== null && h21.p_value < 0.05 ? "var(--success)" : "var(--muted-foreground)"}">${fmtP(h21.p_value)}</span></td>
+          <td class="num mono font-bold" style="color:${retColor(h63.mean)}">${fmtSigned(h63.mean, 2, "%")} <span style="color:var(--muted-foreground);font-weight:400;">(${h63.n})</span></td>
+          <td class="num mono">${fmtSigned(h63.median, 2, "%")} / ${fmtNum(h63.hit_rate, 1, "", "%")}</td>
+          <td class="num mono" style="color:var(--error);">${fmtNum(h63.avg_max_dd, 1, "", "%")}</td>
+          <td class="num mono" style="color:${h63.p_value !== null && h63.p_value < 0.05 ? "var(--success)" : "var(--muted-foreground)"}">${fmtP(h63.p_value)}</td>
+          <td class="num mono" style="color:${retColor(t2.mean)}">${fmtSigned(t2.mean, 2, "%")}</td>
+        </tr>`;
+      }).join("");
+
+      renderEquityAndDrawdown(bt.portfolio_backtest, bt.split_date_is_oos);
+      renderStrategyTable(bt.portfolio_backtest.strategies);
+      renderPerStockBacktestTable(bt.extremes.per_stock);
+      renderAuditPanels();
+    }
+
+    function renderExtremesBarChart(bMap, orderKeys) {
+      const horizons = ["5", "21", "63"];
+      const hCols = [cssVar("--chart-2", "#0284C7"), cssVar("--chart-1", "#1E3A5F"), cssVar("--success", "#15803D")];
+      const shortLabels = {
+        extreme_fear: "Z ≤ -2.0",
+        fear_zone: "Z ≤ -1.5",
+        cap_vol: "Cap+Vol",
+        neutral: "Neutral",
+        greed_zone: "Z ≥ +1.5",
+        extreme_greed: "Z ≥ +2.0",
+        euph_vol: "Euph+Vol",
+      };
+      const allV = [];
+      orderKeys.forEach((k) => horizons.forEach((h) => {
+        const v = bMap[k].horizons[h].mean;
+        if (v !== null && v !== undefined) allV.push(v);
+      }));
+      const minV = Math.min(-2, ...allV) * 1.15;
+      const maxV = Math.max(4, ...allV) * 1.18;
+      const W = 940, H = 250, pl = 52, pr = 20, pt = 22, pb = 38;
+      const pw = W - pl - pr, ph = H - pt - pb;
+      const yMap = (v) => pt + ((maxV - v) / (maxV - minV || 1)) * ph;
+      const y0 = yMap(0);
+      const groupW = pw / orderKeys.length;
+      const bw = Math.min(24, (groupW * 0.72) / horizons.length);
+
+      let svg = "";
+      orderKeys.forEach((k, gi) => {
+        const gCenter = pl + (gi + 0.5) * groupW;
+        horizons.forEach((h, hi) => {
+          const val = bMap[k].horizons[h].mean;
+          if (val === null || val === undefined) return;
+          const x = gCenter - (horizons.length * bw) / 2 + hi * bw;
+          const yv = yMap(val);
+          const top = Math.min(y0, yv);
+          const bh = Math.max(1.5, Math.abs(yv - y0));
+          svg += `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${bh.toFixed(1)}" fill="${hCols[hi]}" rx="2" />`;
+        });
+        svg += `<text x="${gCenter.toFixed(1)}" y="${H - 14}" font-size="12" text-anchor="middle" fill="${cssVar("--foreground", "#0F172A")}">${esc(shortLabels[k])}</text>`;
+      });
+
+      const ticks = [minV, 0, maxV / 2, maxV].map((t) => Math.round(t));
+      const uniqueTicks = [...new Set(ticks)];
+      const gridSvg = uniqueTicks.map((tk) => {
+        const y = yMap(tk);
+        return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${W - pr}" y2="${y.toFixed(1)}" stroke="${tk === 0 ? cssVar("--border", "#C2CDD9") : cssVar("--card-border", "#DCE3EC")}" stroke-width="${tk === 0 ? 1.4 : 1}" stroke-dasharray="${tk === 0 ? "" : "4,3"}"/>
+                <text x="${pl - 6}" y="${(y + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${tk > 0 ? "+" : ""}${tk}%</text>`;
+      }).join("");
+
+      const leg = `<g transform="translate(${W - 220}, 6)">
+        <rect x="0" y="2" width="10" height="10" fill="${hCols[0]}" /><text x="14" y="11" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">5D</text>
+        <rect x="52" y="2" width="10" height="10" fill="${hCols[1]}" /><text x="66" y="11" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">21D</text>
+        <rect x="110" y="2" width="10" height="10" fill="${hCols[2]}" /><text x="124" y="11" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">63D</text>
+      </g>`;
+
+      document.getElementById("bt-extremes-chart").innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[540px]" style="display:block;height:auto;">
+          ${gridSvg}
+          ${svg}
+          ${leg}
+        </svg>
+      `;
+    }
+
+    function renderEquityAndDrawdown(pb, splitDate) {
+      const dates = pb.dates;
+      const n = dates.length;
+      const splitIdx = Math.max(0, dates.findIndex((d) => d >= splitDate));
+      const lineDefs = [
+        { key: "contrarian_bot5", color: cssVar("--success", "#15803D"), width: 2.2, dash: "" },
+        { key: "tactical_overlay", color: cssVar("--chart-1", "#1E3A5F"), width: 2.0, dash: "" },
+        { key: "ew_top20", color: cssVar("--muted-foreground", "#475569"), width: 1.6, dash: "4,3" },
+        { key: "momentum_top5", color: cssVar("--warning", "#B45309"), width: 1.8, dash: "" },
+        { key: "spy", color: cssVar("--chart-2", "#0284C7"), width: 1.6, dash: "2,2" },
+      ];
+      const allNav = lineDefs.flatMap((d) => pb.nav[d.key]);
+      const yMin = Math.min(80, Math.min(...allNav) * 0.96);
+      const yMax = Math.max(120, Math.max(...allNav) * 1.04);
+
+      const W = 720, H = 225, pl = 48, pr = 16, pt = 14, pbPad = 24;
+      const pw = W - pl - pr, ph = H - pt - pbPad;
+      const xMap = (i) => pl + (i / Math.max(1, n - 1)) * pw;
+      const yMap = (v) => pt + ((yMax - v) / (yMax - yMin || 1)) * ph;
+
+      const splitX = xMap(splitIdx);
+      const lines = lineDefs.map((ld) => {
+        const pts = pb.nav[ld.key].map((v, i) => `${xMap(i).toFixed(1)},${yMap(v).toFixed(1)}`).join(" ");
+        return `<polyline fill="none" stroke="${ld.color}" stroke-width="${ld.width}" stroke-dasharray="${ld.dash}" points="${pts}" />`;
+      }).join("");
+
+      const gridY = [yMin, (yMin + yMax) / 2, yMax].map((tk) => {
+        const y = yMap(tk);
+        return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${W - pr}" y2="${y.toFixed(1)}" stroke="${cssVar("--card-border", "#DCE3EC")}" stroke-dasharray="3,3"/>
+                <text x="${pl - 6}" y="${(y + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${tk.toFixed(0)}</text>`;
+      }).join("");
+
+      document.getElementById("bt-equity-chart").innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[420px]" style="display:block;height:auto;">
+          ${gridY}
+          <line x1="${splitX.toFixed(1)}" y1="${pt}" x2="${splitX.toFixed(1)}" y2="${pt + ph}" stroke="${cssVar("--border", "#94A3B8")}" stroke-width="1.3" stroke-dasharray="5,4"/>
+          <text x="${(splitX + 4).toFixed(1)}" y="${pt + 12}" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">OOS →</text>
+          ${lines}
+          <text x="${pl}" y="${H - 6}" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">${esc(dates[0].slice(0, 7))}</text>
+          <text x="${W - pr}" y="${H - 6}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${esc(dates[n - 1].slice(0, 7))}</text>
+        </svg>
+      `;
+
+      // Drawdown sub-chart
+      const ddKeys = [
+        { key: "contrarian_bot5", color: cssVar("--success", "#15803D") },
+        { key: "tactical_overlay", color: cssVar("--chart-1", "#1E3A5F") },
+        { key: "ew_top20", color: cssVar("--muted-foreground", "#475569") },
+      ];
+      const ddMin = Math.min(-10, ...ddKeys.flatMap((d) => pb.drawdown[d.key])) * 1.1;
+      const Hd = 100, phd = Hd - 10 - 20;
+      const ydMap = (v) => 10 + ((0 - v) / (0 - ddMin || 1)) * phd;
+      const ddLines = ddKeys.map((ld) => {
+        const pts = pb.drawdown[ld.key].map((v, i) => `${xMap(i).toFixed(1)},${ydMap(v).toFixed(1)}`).join(" ");
+        return `<polyline fill="none" stroke="${ld.color}" stroke-width="1.5" points="${pts}" />`;
+      }).join("");
+
+      document.getElementById("bt-dd-chart").innerHTML = `
+        <svg viewBox="0 0 ${W} ${Hd}" class="w-full min-w-[420px]" style="display:block;height:auto;">
+          <line x1="${pl}" y1="10" x2="${W - pr}" y2="10" stroke="${cssVar("--border", "#C2CDD9")}" />
+          <line x1="${pl}" y1="${10 + phd}" x2="${W - pr}" y2="${10 + phd}" stroke="${cssVar("--card-border", "#DCE3EC")}" stroke-dasharray="3,3"/>
+          <text x="${pl - 6}" y="20" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">0%</text>
+          <text x="${pl - 6}" y="${10 + phd}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${ddMin.toFixed(0)}%</text>
+          ${ddLines}
+          <text x="${pl}" y="${Hd - 4}" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">Underwater Drawdown (%)</text>
+        </svg>
+      `;
+
+      // Market-Neutral Contrarian L/S Chart
+      const lsNav = pb.nav.contrarian_ls;
+      const lsMin = Math.min(85, Math.min(...lsNav) * 0.96);
+      const lsMax = Math.max(115, Math.max(...lsNav) * 1.04);
+      const Wl = 360, Hl = 200, pll = 42, prl = 12, ptl = 14, pbl = 24;
+      const pwl = Wl - pll - prl, phl = Hl - ptl - pbl;
+      const xl = (i) => pll + (i / Math.max(1, n - 1)) * pwl;
+      const yl = (v) => ptl + ((lsMax - v) / (lsMax - lsMin || 1)) * phl;
+      const lsPts = lsNav.map((v, i) => `${xl(i).toFixed(1)},${yl(v).toFixed(1)}`).join(" ");
+      const lsSplitX = xl(splitIdx);
+      document.getElementById("bt-ls-chart").innerHTML = `
+        <svg viewBox="0 0 ${Wl} ${Hl}" class="w-full" style="display:block;height:auto;">
+          <line x1="${pll}" y1="${yl(100).toFixed(1)}" x2="${Wl - prl}" y2="${yl(100).toFixed(1)}" stroke="${cssVar("--border", "#C2CDD9")}" stroke-dasharray="4,3"/>
+          <line x1="${lsSplitX.toFixed(1)}" y1="${ptl}" x2="${lsSplitX.toFixed(1)}" y2="${ptl + phl}" stroke="${cssVar("--border", "#94A3B8")}" stroke-dasharray="4,4"/>
+          <text x="${pll - 5}" y="${(yl(lsMax) + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${lsMax.toFixed(0)}</text>
+          <text x="${pll - 5}" y="${(yl(100) + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">100</text>
+          <text x="${pll - 5}" y="${(yl(lsMin) + 4).toFixed(1)}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${lsMin.toFixed(0)}</text>
+          <polyline fill="none" stroke="${cssVar("--chart-4", "#0D9488")}" stroke-width="2" points="${lsPts}" />
+          <text x="${pll}" y="${Hl - 6}" font-size="12" fill="${cssVar("--muted-foreground", "#475569")}">${esc(dates[0].slice(0, 7))}</text>
+          <text x="${Wl - prl}" y="${Hl - 6}" font-size="12" text-anchor="end" fill="${cssVar("--muted-foreground", "#475569")}">${esc(dates[n - 1].slice(0, 7))}</text>
+        </svg>
+      `;
+      const lsStats = pb.strategies.contrarian_ls;
+      document.getElementById("bt-ls-stats").innerHTML = `
+        <div class="flex justify-between mono"><span style="color:var(--muted-foreground);">Full CAGR / Sharpe:</span><strong style="color:${retColor(lsStats.full.cagr_pct)}">${fmtSigned(lsStats.full.cagr_pct, 2, "%")} / ${fmtNum(lsStats.full.sharpe, 2)}</strong></div>
+        <div class="flex justify-between mono"><span style="color:var(--muted-foreground);">Full Max Drawdown:</span><span style="color:var(--error);">${fmtNum(lsStats.full.max_dd_pct, 2, "", "%")}</span></div>
+        <div class="flex justify-between mono"><span style="color:var(--muted-foreground);">IS / OOS Sharpe:</span><span>${fmtNum(lsStats.is.sharpe, 2)} / ${fmtNum(lsStats.oos.sharpe, 2)}</span></div>
+        <div class="flex justify-between mono"><span style="color:var(--muted-foreground);">Ann. Turnover:</span><span>${fmtNum(lsStats.full.ann_turnover_x, 1)}x</span></div>
+      `;
+    }
+
+    function renderStrategyTable(strategies) {
+      const order = ["contrarian_bot5", "tactical_overlay", "momentum_top5", "contrarian_ls", "ew_top20", "spy"];
+      document.getElementById("bt-strat-tbody").innerHTML = order.map((k) => {
+        const s = strategies[k];
+        return `<tr>
+          <td class="sticky-col">
+            <div class="font-bold">${esc(s.label)}</div>
+            <div class="text-xs" style="color:var(--muted-foreground);">${esc(s.description)}</div>
+          </td>
+          <td class="num mono font-bold" style="color:${retColor(s.full.cagr_pct)}">${fmtSigned(s.full.cagr_pct, 2, "%")}</td>
+          <td class="num mono">${fmtNum(s.full.ann_vol_pct, 1, "", "%")}</td>
+          <td class="num mono font-bold">${fmtNum(s.full.sharpe, 2)}</td>
+          <td class="num mono" style="color:var(--error);">${fmtNum(s.full.max_dd_pct, 1, "", "%")}</td>
+          <td class="num mono">${fmtNum(s.is.sharpe, 2)}</td>
+          <td class="num mono" style="color:${retColor(s.oos.cagr_pct)}">${fmtSigned(s.oos.cagr_pct, 2, "%")}</td>
+          <td class="num mono font-bold">${fmtNum(s.oos.sharpe, 2)}</td>
+          <td class="num mono">${fmtNum(s.full.ann_turnover_x, 1)}x</td>
+        </tr>`;
+      }).join("");
+    }
+
+    function renderPerStockBacktestTable(rows) {
+      const sorted = rows.slice().sort((a, b) => (Number(b.spread_21d_ex || -999) - Number(a.spread_21d_ex || -999)));
+      document.getElementById("per-stock-bt-tbody").innerHTML = sorted.map((r) => {
+        const tone = r.verdict === "Strong Contrarian" ? "bullish" : r.verdict === "Momentum-Driven" ? "caution" : "neutral";
+        return `<tr class="clickable" data-ticker="${esc(r.ticker)}">
+          <td class="sticky-col font-bold">${esc(r.ticker)}</td>
+          <td class="num mono">${r.n_fear_events}</td>
+          <td class="num mono" style="color:${retColor(r.fear_21d_ex)}">${fmtSigned(r.fear_21d_ex, 2, "%")}</td>
+          <td class="num mono" style="color:${retColor(r.fear_63d_ex)}">${fmtSigned(r.fear_63d_ex, 2, "%")}</td>
+          <td class="num mono">${r.n_greed_events}</td>
+          <td class="num mono" style="color:${retColor(r.greed_5d_ex)}">${fmtSigned(r.greed_5d_ex, 2, "%")}</td>
+          <td class="num mono" style="color:${retColor(r.greed_21d_ex)}">${fmtSigned(r.greed_21d_ex, 2, "%")}</td>
+          <td class="num mono font-bold" style="color:${retColor(r.spread_21d_ex)}">${fmtSigned(r.spread_21d_ex, 2, "%")}</td>
+          <td class="num mono font-bold">${fmtNum(r.overlay_sharpe, 2)}</td>
+          <td class="num mono">${fmtNum(r.bh_sharpe, 2)}</td>
+          <td class="num mono" style="color:var(--error);">${fmtNum(r.overlay_max_dd_pct, 1, "", "%")}</td>
+          <td class="num mono" style="color:var(--error);">${fmtNum(r.bh_max_dd_pct, 1, "", "%")}</td>
+          <td>${regimeBadge(r.verdict, tone)}</td>
+        </tr>`;
+      }).join("");
+      document.querySelectorAll("#per-stock-bt-tbody tr.clickable").forEach((tr) => {
+        tr.addEventListener("click", () => openStockTab(tr.dataset.ticker));
+      });
+    }
+
+    function renderAuditPanels() {
+      const ca = PAYLOAD.audit.causality;
+      const excl = PAYLOAD.audit.excluded_candidates || [];
+      const completeCnt = PAYLOAD.audit.completeness.filter((x) => x.complete_3y).length;
+      const clippedTotal = PAYLOAD.audit.completeness.reduce((a, b) => a + (b.n_clipped_outliers || 0), 0);
+
+      document.getElementById("audit-causality-card").innerHTML = `
+        <h3 class="text-sm font-bold">Zero-Look-Ahead Causality &amp; Universe Audit</h3>
+        <div class="space-y-1.5 text-xs">
+          <div class="flex justify-between"><span>End-Truncation Invariance (T−21, T−63):</span>${regimeBadge(ca.passed ? "PASS (<= 1e-12)" : "FAIL", ca.passed ? "bullish" : "bearish")}</div>
+          <div class="flex justify-between mono"><span style="color:var(--muted-foreground);">Max Absolute Diff:</span><span>${Number(ca.max_abs_diff).toExponential(2)}</span></div>
+          <div class="flex justify-between mono"><span style="color:var(--muted-foreground);">3Y History Completeness:</span><span>${completeCnt} / ${PAYLOAD.stocks.length} stocks (≥ 750 days)</span></div>
+          <div class="flex justify-between mono"><span style="color:var(--muted-foreground);">Clipped Historical Outliers ([-1,1]):</span><span>${clippedTotal} obs</span></div>
+        </div>
+        <div class="pt-2 border-t text-xs space-y-1" style="border-color:var(--card-border);">
+          <div class="font-semibold">Universe Exclusions &amp; Deduplications:</div>
+          ${excl.map((e) => `<div style="color:var(--muted-foreground);"><strong class="mono" style="color:var(--foreground);">${esc(e.ticker)}</strong> (${esc(e.name)}): ${esc(e.reason)}</div>`).join("")}
+        </div>
+      `;
+
+      document.getElementById("audit-sources-card").innerHTML = `
+        <h3 class="text-sm font-bold">Public Data Sources &amp; Freshness</h3>
+        <div class="space-y-2 text-xs">
+          ${PAYLOAD.meta.sources.map((src) => `
+            <div class="p-2 rounded" style="background:var(--sidebar);border:1px solid var(--card-border);">
+              <div class="flex justify-between gap-2"><strong style="color:var(--foreground);">${esc(src.name)}</strong><span class="mono" style="color:var(--primary);">${esc(src.coverage)}</span></div>
+              <div style="color:var(--muted-foreground);">${esc(src.fields)}</div>
+            </div>
+          `).join("")}
+          <div class="mono text-xs" style="color:var(--muted-foreground);">
+            Generated: ${esc(PAYLOAD.meta.generated_at_hkt)} · Market Caps: ${esc(PAYLOAD.meta.mcap_source)}
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 9. NAVIGATION, EVENTS & REFRESH MODAL
+    // =========================================================================
+    function switchTab(tabName) {
+      state.tab = tabName;
+      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tabName));
+      ["overview", "stock", "leadlag", "backtest"].forEach((t) => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== tabName);
+      });
+      renderActiveTab();
+    }
+
+    function renderActiveTab() {
+      renderHeader();
+      if (state.tab === "overview") renderOverview();
+      else if (state.tab === "stock") renderStockTab();
+      else if (state.tab === "leadlag") renderLeadLagTab();
+      else if (state.tab === "backtest") renderBacktestTab();
+    }
+
+    // Bind tabs
+    document.querySelectorAll(".tab-btn").forEach((b) => {
+      b.addEventListener("click", () => switchTab(b.dataset.tab));
+    });
+
+    // Global & Stock Range bars synced
+    document.querySelectorAll("#global-range-bar .seg-btn, #stock-range-bar .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.range = b.dataset.range;
+        renderActiveTab();
+      });
+    });
+
+    // Overview view switch & search
+    document.querySelectorAll("#overview-view-bar .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        state.overviewView = b.dataset.view;
+        document.querySelectorAll("#overview-view-bar .seg-btn").forEach((x) => x.classList.toggle("active", x === b));
+        renderOverview();
+      });
+    });
+    document.getElementById("overview-search").addEventListener("input", (e) => {
+      state.overviewSearch = e.target.value || "";
+      renderOverview();
+    });
+
+    // Overview table sort
+    document.querySelectorAll("#screener-table th.sortable").forEach((th) => {
+      th.addEventListener("click", () => {
+        const col = th.dataset.sort;
+        if (state.sortCol === col) state.sortAsc = !state.sortAsc;
+        else { state.sortCol = col; state.sortAsc = (col === "rank" || col === "sector" || col === "regime_label"); }
+        renderOverview();
+      });
+    });
+
+    // Stock deep-dive controls
+    document.querySelectorAll("#stock-metric-bar .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => { state.metric = b.dataset.metric; renderStockTab(); });
+    });
+    document.getElementById("toggle-price-btn").addEventListener("click", () => {
+      state.showPrice = !state.showPrice;
+      renderStockTab();
+    });
+    document.getElementById("toggle-markers-btn").addEventListener("click", () => {
+      state.showMarkers = !state.showMarkers;
+      renderStockTab();
+    });
+
+    // Arrow key navigation on Tab 2
+    document.addEventListener("keydown", (e) => {
+      if (state.tab !== "stock" || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+      const tickers = PAYLOAD.stocks.map((s) => s.ticker);
+      const idx = tickers.indexOf(state.selectedTicker);
+      if (e.key === "ArrowRight") {
+        state.selectedTicker = tickers[(idx + 1) % tickers.length];
+        renderStockTab();
+      } else if (e.key === "ArrowLeft") {
+        state.selectedTicker = tickers[(idx - 1 + tickers.length) % tickers.length];
+        renderStockTab();
+      }
+    });
+
+    // Lead-lag controls
+    document.querySelectorAll("#ll-window-bar .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => { state.llWindow = b.dataset.win; renderLeadLagTab(); });
+    });
+    document.getElementById("ll-overlay-select").addEventListener("change", (e) => {
+      state.llOverlayTicker = e.target.value;
+      renderLeadLagTab();
+    });
+    document.querySelectorAll("#granger-table th.sortable").forEach((th) => {
+      th.addEventListener("click", () => {
+        const col = th.dataset.gsort;
+        if (state.gSortCol === col) state.gSortAsc = !state.gSortAsc;
+        else { state.gSortCol = col; state.gSortAsc = (col === "ticker" || col === "s2r_p" || col === "r2s_p"); }
+        renderLeadLagTab();
+      });
+    });
+
+    // Backtest controls
+    document.querySelectorAll("#bt-window-bar .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => { state.btWindow = b.dataset.win; renderBacktestTab(); });
+    });
+    document.querySelectorAll("#bt-excess-bar .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => { state.btMode = b.dataset.mode; renderBacktestTab(); });
+    });
+    document.querySelectorAll("#bt-event-bar .seg-btn").forEach((b) => {
+      b.addEventListener("click", () => { state.btEv = b.dataset.ev; renderBacktestTab(); });
+    });
+
+    // Theme toggle & host listener
+    document.getElementById("theme-toggle-btn").addEventListener("click", () => {
+      if (hostInjected) return;
+      currentTheme = currentTheme === "dark" ? "light" : "dark";
+      localStorage.setItem("project_sentiment_theme", currentTheme);
+      applyStandaloneTheme(currentTheme);
+      renderActiveTab();
+    });
+    window.addEventListener("themechange", () => {
+      currentTheme = document.documentElement.classList.contains("dark") ? "dark" : "light";
+      renderActiveTab();
+    });
+
+    // Refresh modal
+    const modal = document.getElementById("refresh-modal");
+    const statusMsg = document.getElementById("refresh-status-msg");
+    document.getElementById("refresh-open-btn").addEventListener("click", async () => {
+      modal.classList.add("open");
+      statusMsg.textContent = "";
+      const savedPat = localStorage.getItem("project_sentiment_gh_pat");
+      if (savedPat) document.getElementById("gh-pat-input").value = savedPat;
+      try {
+        const res = await fetch("/api/status", { cache: "no-store" });
+        if (res.ok) document.getElementById("local-server-box").classList.remove("hidden");
+      } catch (_) {}
+    });
+    document.getElementById("refresh-close-btn").addEventListener("click", () => modal.classList.remove("open"));
+    modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
+
+    document.getElementById("btn-pull-latest").addEventListener("click", async () => {
+      statusMsg.textContent = "Fetching dashboard_payload.json…";
+      try {
+        const res = await fetch(`./dashboard_payload.json?v=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        PAYLOAD = await res.json();
+        renderActiveTab();
+        statusMsg.textContent = `Updated! As of ${PAYLOAD.meta.as_of_date} (${PAYLOAD.meta.generated_at_hkt}).`;
+      } catch (err) {
+        statusMsg.textContent = `Error: ${err.message}`;
+      }
+    });
+
+    document.getElementById("btn-local-refresh").addEventListener("click", async () => {
+      statusMsg.textContent = "Running live Python refresh (this takes ~20-40s)…";
+      try {
+        const res = await fetch("/api/refresh", { method: "POST" });
+        const d = await res.json();
+        if (!res.ok || !d.ok) throw new Error(d.error || d.message || "Refresh failed");
+        const pRes = await fetch(`./dashboard_payload.json?v=${Date.now()}`, { cache: "no-store" });
+        PAYLOAD = await pRes.json();
+        renderActiveTab();
+        statusMsg.textContent = `Live refresh complete! As of ${PAYLOAD.meta.as_of_date}.`;
+      } catch (err) {
+        statusMsg.textContent = `Error: ${err.message}`;
+      }
+    });
+
+    document.getElementById("btn-gh-dispatch").addEventListener("click", async () => {
+      const pat = (document.getElementById("gh-pat-input").value || "").trim();
+      if (!pat) { statusMsg.textContent = "Enter a Fine-Grained GitHub PAT (Actions: Read & write)."; return; }
+      localStorage.setItem("project_sentiment_gh_pat", pat);
+      const repo = PAYLOAD.meta.repo_slug || "msmwong/project-sentiment";
+      const wf = PAYLOAD.meta.workflow_file || "daily_refresh.yml";
+      const dispatchedAt = new Date().toISOString();
+      statusMsg.textContent = "Dispatching workflow…";
+      try {
+        const dRes = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${wf}/dispatches`, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${pat}`,
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ref: "main" }),
+        });
+        if (!dRes.ok) throw new Error(`GitHub dispatch failed: HTTP ${dRes.status}`);
+        statusMsg.textContent = "Dispatched! Waiting for new workflow run…";
+        for (let attempt = 0; attempt < 36; attempt++) {
+          await new Promise((r) => setTimeout(r, 5000));
+          const runsRes = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${wf}/runs?per_page=5`, {
+            headers: { "Authorization": `Bearer ${pat}`, "Accept": "application/vnd.github+json" },
+          });
+          if (!runsRes.ok) continue;
+          const runsJson = await runsRes.json();
+          const newRun = (runsJson.workflow_runs || []).find((r) => r.created_at >= dispatchedAt);
+          if (!newRun) { statusMsg.textContent = `Waiting for run to appear… (${(attempt + 1) * 5}s)`; continue; }
+          if (newRun.status !== "completed") {
+            statusMsg.textContent = `Run #${newRun.run_number}: ${newRun.status}… (${(attempt + 1) * 5}s)`;
+            continue;
+          }
+          if (newRun.conclusion === "success") {
+            statusMsg.textContent = `Run #${newRun.run_number} succeeded! Reloading…`;
+            window.location.href = `${window.location.pathname}?v=${Date.now()}`;
+            return;
+          }
+          throw new Error(`Run #${newRun.run_number} finished with ${newRun.conclusion}`);
+        }
+        statusMsg.textContent = "Timed out polling workflow; check GitHub Actions UI.";
+      } catch (err) {
+        statusMsg.textContent = `Error: ${err.message}`;
+      }
+    });
+
+    // Initial render
+    renderActiveTab();
+  })();
+  </script>
+</body>
+</html>
