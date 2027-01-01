@@ -528,5 +528,111 @@
         "upvotes": 4
       }
     }
+  },
+  {
+    "date": "2027-01-01",
+    "source": "apewisdom_reddit",
+    "tickers": {
+      "AAPL": {
+        "rank": 21,
+        "mentions": 13,
+        "upvotes": 32
+      },
+      "GOOGL": {
+        "rank": 14,
+        "mentions": 19,
+        "upvotes": 30
+      },
+      "MSFT": {
+        "rank": 24,
+        "mentions": 11,
+        "upvotes": 24
+      },
+      "NVDA": {
+        "rank": 3,
+        "mentions": 105,
+        "upvotes": 698
+      },
+      "AMZN": {
+        "rank": 50,
+        "mentions": 6,
+        "upvotes": 14
+      },
+      "AVGO": {
+        "rank": 77,
+        "mentions": 4,
+        "upvotes": 87
+      },
+      "META": {
+        "rank": 33,
+        "mentions": 10,
+        "upvotes": 40
+      },
+      "TSM": {
+        "rank": 149,
+        "mentions": 1,
+        "upvotes": 7
+      },
+      "TSLA": {
+        "rank": 5,
+        "mentions": 46,
+        "upvotes": 85
+      },
+      "BRK.B": {
+        "rank": null,
+        "mentions": 0,
+        "upvotes": 0
+      },
+      "LLY": {
+        "rank": 162,
+        "mentions": 1,
+        "upvotes": 3
+      },
+      "WMT": {
+        "rank": 75,
+        "mentions": 4,
+        "upvotes": 11
+      },
+      "MU": {
+        "rank": 2,
+        "mentions": 125,
+        "upvotes": 338
+      },
+      "V": {
+        "rank": null,
+        "mentions": 0,
+        "upvotes": 0
+      },
+      "JPM": {
+        "rank": 53,
+        "mentions": 6,
+        "upvotes": 10
+      },
+      "AMD": {
+        "rank": 19,
+        "mentions": 14,
+        "upvotes": 32
+      },
+      "XOM": {
+        "rank": null,
+        "mentions": 0,
+        "upvotes": 0
+      },
+      "JNJ": {
+        "rank": null,
+        "mentions": 0,
+        "upvotes": 0
+      },
+      "MA": {
+        "rank": 146,
+        "mentions": 1,
+        "upvotes": 5
+      },
+      "CSCO": {
+        "rank": 155,
+        "mentions": 1,
+        "upvotes": 3
+      }
+    }
   }
 ]
