@@ -634,5 +634,111 @@
         "upvotes": 3
       }
     }
+  },
+  {
+    "date": "2027-01-02",
+    "source": "apewisdom_reddit",
+    "tickers": {
+      "AAPL": {
+        "rank": 75,
+        "mentions": 1,
+        "upvotes": 1
+      },
+      "GOOGL": {
+        "rank": 38,
+        "mentions": 4,
+        "upvotes": 72
+      },
+      "MSFT": {
+        "rank": 55,
+        "mentions": 2,
+        "upvotes": 6
+      },
+      "NVDA": {
+        "rank": 2,
+        "mentions": 36,
+        "upvotes": 141
+      },
+      "AMZN": {
+        "rank": 17,
+        "mentions": 6,
+        "upvotes": 63
+      },
+      "AVGO": {
+        "rank": 28,
+        "mentions": 4,
+        "upvotes": 5
+      },
+      "META": {
+        "rank": 51,
+        "mentions": 3,
+        "upvotes": 5
+      },
+      "TSM": {
+        "rank": 12,
+        "mentions": 8,
+        "upvotes": 25
+      },
+      "TSLA": {
+        "rank": 80,
+        "mentions": 1,
+        "upvotes": -1
+      },
+      "BRK.B": {
+        "rank": null,
+        "mentions": 0,
+        "upvotes": 0
+      },
+      "LLY": {
+        "rank": 93,
+        "mentions": 1,
+        "upvotes": 0
+      },
+      "WMT": {
+        "rank": 76,
+        "mentions": 1,
+        "upvotes": 2
+      },
+      "MU": {
+        "rank": 5,
+        "mentions": 16,
+        "upvotes": 63
+      },
+      "V": {
+        "rank": null,
+        "mentions": 0,
+        "upvotes": 0
+      },
+      "JPM": {
+        "rank": 159,
+        "mentions": 1,
+        "upvotes": 2
+      },
+      "AMD": {
+        "rank": 13,
+        "mentions": 8,
+        "upvotes": 24
+      },
+      "XOM": {
+        "rank": 161,
+        "mentions": 1,
+        "upvotes": 2
+      },
+      "JNJ": {
+        "rank": null,
+        "mentions": 0,
+        "upvotes": 0
+      },
+      "MA": {
+        "rank": 77,
+        "mentions": 1,
+        "upvotes": 6
+      },
+      "CSCO": {
+        "rank": 85,
+        "mentions": 1,
+        "upvotes": 2
+      }
+    }
   }
 ]
